@@ -545,6 +545,8 @@ def ingest_inkar(zip_path: Path = None, edition: str = DEFAULT_EDITION,
 
     # Ingest each indicator
     grand_total = 0
+    BATCH_SIZE = 1000
+
     for key, meta in indicators.items():
         kuerzel = meta["kuerzel"]
         records = raw_data.get(kuerzel, [])
@@ -562,37 +564,44 @@ def ingest_inkar(zip_path: Path = None, edition: str = DEFAULT_EDITION,
         log_id = db["log_ingestion"]("inkar", key)
         indicator_id = db["get_or_create_indicator"](key, meta)
 
+        # Phase 1: resolve all regions (with progress)
+        region_cache = {}
         with db["get_connection"]() as conn:
-            region_cache = {}
-            upsert_rows = []
+            unique_kreise = {r["ags"]: r["name"] for r in records}
+            for i, (ags, name) in enumerate(unique_kreise.items()):
+                region_cache[ags] = ensure_kreis_region(ags, name, conn)
+            print(f"    {len(region_cache)} regions resolved")
 
-            for record in records:
-                ags = record["ags"]
-                if ags not in region_cache:
-                    region_cache[ags] = ensure_kreis_region(
-                        ags, record["name"], conn)
+        # Phase 2: build rows
+        upsert_rows = []
+        for record in records:
+            region_id = region_cache.get(record["ags"])
+            if region_id is None:
+                continue
+            upsert_rows.append({
+                "indicator_id": indicator_id,
+                "region_id": region_id,
+                "observed_date": date(record["year"], 1, 1),
+                "period_type": "annual",
+                "value": record["value"],
+            })
 
-                region_id = region_cache[ags]
-                if region_id is None:
-                    continue
+        # Deduplicate: keep last occurrence per (indicator, region, date)
+        seen = {}
+        for row in upsert_rows:
+            dedup_key = (row["indicator_id"], row["region_id"],
+                         row["observed_date"], row["period_type"])
+            seen[dedup_key] = row
+        deduped = list(seen.values())
 
-                upsert_rows.append({
-                    "indicator_id": indicator_id,
-                    "region_id": region_id,
-                    "observed_date": date(record["year"], 1, 1),
-                    "period_type": "annual",
-                    "value": record["value"],
-                })
-
-            # Deduplicate: keep last occurrence per (indicator, region, date)
-            seen = {}
-            for row in upsert_rows:
-                dedup_key = (row["indicator_id"], row["region_id"],
-                             row["observed_date"], row["period_type"])
-                seen[dedup_key] = row
-            deduped = list(seen.values())
-
-            count = db["upsert_observations"](deduped)
+        # Phase 3: batch upsert with progress
+        count = 0
+        for i in range(0, len(deduped), BATCH_SIZE):
+            batch = deduped[i:i + BATCH_SIZE]
+            count += db["upsert_observations"](batch)
+            print(f"\r    Upserting: {min(i + BATCH_SIZE, len(deduped))}"
+                  f"/{len(deduped)}", end="", flush=True)
+        print()
 
         db["complete_ingestion"](log_id, "success", rows_inserted=count)
         print(f"    ✓ {count} observations upserted")
