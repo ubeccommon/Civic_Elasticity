@@ -1,6 +1,6 @@
 ==============================================================================
   CSRE DATABASE DOCUMENTATION (v2)
-  Generated: 2026-02-21 08:20:00
+  Generated: 2026-02-21 10:59:37
   Database: democratic_resilience
 ==============================================================================
 
@@ -9,7 +9,7 @@
 ==============================================================================
   PostgreSQL version       : PostgreSQL 14.20 (Ubuntu 14.20-0ubuntu0.22.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 11.4.0-1ubuntu1~22.04.2) 11.4.0, 64-bit
   PostGIS version          : POSTGIS="3.4.1 ca035b9" [EXTENSION] PGSQL="140" GEOS="3.12.1-CAPI-1.18.1" PROJ="9.3.1 NETWORK_ENABLED=OFF URL_ENDPOINT=https://cdn.proj.org USER_WRITABLE_DIRECTORY=/tmp/proj DATABASE_PATH=/usr/share/proj/proj.db" LIBXML="2.9.13" LIBJSON="0.15" LIBPROTOBUF="1.3.3" WAGYU="0.5.0 (Internal)"
-  Database size            : 140 MB
+  Database size            : 147 MB
 
 ==============================================================================
   2. TABLES (row counts + sizes)
@@ -18,6 +18,11 @@
   ──────────────────────────────────────────────── ──────────  ──────────
   dri.civic_elasticity_index                              440     8416 kB
   dri.data_sources                                         11       48 kB
+  dri.dss_forecast_runs                                     8      104 kB
+  dri.dss_forecasts                                    38,400     6960 kB
+  dri.dss_indicators                                       64       96 kB
+  dri.dss_model_params                                      1      128 kB
+  dri.dss_scenarios                                         4       48 kB
   dri.elasticity_dimension_map                             16       64 kB
   dri.events                                                0       48 kB
   dri.indicators                                           39       80 kB
@@ -27,7 +32,7 @@
   dri.mv_kreis_snapshot                                     0  8192 bytes
   dri.normalized_scores                               232,110       59 MB
   dri.observations                                    116,487       30 MB
-  dri.regions                                             851     2200 kB
+  dri.regions                                             851     2104 kB
   dri.resilience_index                                 11,966     5744 kB
   public.bundeslaender                                     16       40 kB
   public.composite_scores                                   0       32 kB
