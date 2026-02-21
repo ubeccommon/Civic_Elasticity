@@ -25,6 +25,25 @@ try:
 except ImportError:
     _HAS_CSRE = False
 
+# DSS — Decision Support System pages (optional)
+try:
+    from csre.dss.dashboard_pages import (
+        render_dss_scenarios,
+        render_dss_forecast_map,
+        render_dss_wave_analysis,
+        render_dss_sensitivity,
+        render_dss_kreis_drilldown,
+        render_dss_documents,
+    )
+    _HAS_DSS = True
+except ImportError:
+    _HAS_DSS = False
+
+
+
+
+
+
 # ─── Page Config ──────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Democratic Resilience Index — Germany",
@@ -725,8 +744,8 @@ def main():
     # ── Sidebar ───────────────────────────────────────────────────────────
     with st.sidebar:
         st.image("https://upload.wikimedia.org/wikipedia/en/b/ba/Flag_of_Germany.svg", width=60)
-        st.title("🏛️ DRI Germany")
-        st.caption("Democratic Resilience Index\nAquifer Model Prototype")
+        st.title("🏛️ CSRE Germany")
+        st.caption("Civic Society Resilience & Elasticity\nAquifer Model · Decision Support")
 
         st.divider()
 
@@ -753,6 +772,10 @@ def main():
             pages += ["📊 Elasticity Map", "📈 Elasticity Trends",
                       "🔬 Resilience vs Elasticity",
                       "🔎 Indicator Explorer"]
+        if _HAS_DSS:
+            pages += ["🔮 Scenario Comparison", "🗺️ Forecast Map",
+                      "🌊 Wave Analysis", "🔧 Sensitivity Explorer",
+                      "🔍 Kreis Drill-Down", "📄 Documents"]
         pages.append("🔬 Data Inventory")
 
         page = st.radio(
@@ -778,13 +801,17 @@ def main():
     # ══════════════════════════════════════════════════════════════════════
     if page == "🌍 Overview":
         st.markdown("""
-        # 🌍 Democratic Resilience Index — Germany
+        # 🌍 CSRE — Civic Society Resilience & Elasticity
         ### The Aquifer Model
         
-        Democratic resilience is modeled like groundwater: **surface signals** (protests, events)
-        percolate through **institutional dynamics** (elections, press freedom) down to
-        **structural foundations** (inequality, education, demographics). The overall index
-        synthesizes all three layers.
+        The CSRE platform measures democratic resilience and civic elasticity across ~400 German
+        districts (Kreise). Resilience is modeled like groundwater through the **Aquifer Model**:
+        fast-moving **surface signals** (protests, events) percolate through **institutional dynamics**
+        (elections, press freedom) down to slow-changing **structural foundations** (inequality,
+        education, demographics). **Civic elasticity** — society's capacity to deform under stress
+        and reconstitute — is measured across all layers via the Civic Elasticity Index (CEI).
+        The **Decision Support System** forecasts how civic capacity evolves under different
+        policy scenarios using a bistable reaction-diffusion model.
         """)
 
         # ── KPI Cards ────────────────────────────────────────────────────
@@ -1270,6 +1297,35 @@ def main():
     # ══════════════════════════════════════════════════════════════════════
     # PAGE: DATA INVENTORY
     # ══════════════════════════════════════════════════════════════════════
+
+
+
+
+
+
+
+
+
+
+
+    elif page == "🔮 Scenario Comparison":
+        render_dss_scenarios(run_query)
+
+    elif page == "🗺️ Forecast Map":
+        render_dss_forecast_map(run_query)
+
+    elif page == "🌊 Wave Analysis":
+        render_dss_wave_analysis(run_query)
+
+    elif page == "🔧 Sensitivity Explorer":
+        render_dss_sensitivity(run_query)
+
+    elif page == "🔍 Kreis Drill-Down":
+        render_dss_kreis_drilldown(run_query)
+
+    elif page == "📄 Documents":
+        render_dss_documents(run_query)
+
     elif page == "🔬 Data Inventory":
         st.markdown("# 🔬 Data Inventory")
         st.markdown("Complete overview of all indicators and data sources in the system.")

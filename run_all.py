@@ -22,7 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description="Democratic Resilience Index — Ingestion Pipeline")
     parser.add_argument("--source", choices=["destatis", "eurostat", "vdem", "acled",
                                               "elections", "elections_states", "geo",
-                                              "geo_kreise", "regionalstatistik", "inkar",
+                                              "geo_kreise", "regionalstatistik", "inkar", "dss",
                                               "all"],
                         default="all", help="Which data source to ingest")
     parser.add_argument("--score-only", action="store_true",
@@ -122,6 +122,19 @@ def main():
             except Exception as e:
                 print(f"\n⚠ INKAR ingestion failed: {e}")
                 print("  Continuing...\n")
+
+        if args.source in ("dss", "all"):
+            try:
+                from csre.dss.run_dss import run_calibration, run_forecasts
+                result = run_calibration()
+                if result:
+                    rd, params, params_id, states = result
+                    run_forecasts(rd, params, params_id, states)
+                else:
+                    run_forecasts()
+            except Exception as e:
+                print(f"  ⚠ DSS pipeline failed: {e}")
+                print(f"    Continuing with other sources...")
 
     # ── Scoring pipeline ──────────────────────────────────────────────
     try:

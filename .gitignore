@@ -5,6 +5,9 @@ __pycache__/
 
 # C extensions
 *.so
+# Project output files
+output/
+outputs/
 
 # Distribution / packaging
 .Python
