@@ -1,0 +1,210 @@
+========================================================================
+CSRE PROJECT STRUCTURE DISCOVERY
+Root:      /home/kelpit/CSRE
+Generated: 2026-02-21 07:12:49
+========================================================================
+
+────────────────────────────────────────────────────────────────────────
+1. DIRECTORY TREE
+────────────────────────────────────────────────────────────────────────
+CSRE/
+├── .streamlit/  (1 items)
+│   └── config.toml  [ 127.0 B]  2026-02-20 07:18
+├── config/  (3 items)
+│   ├── __init__.py  [   0.0 B]  2026-02-19 15:16
+│   └── settings.py  [   7.3 KB]  2026-02-20 07:02
+├── csre/  (11 items)
+│   ├── dss/  (6 items)
+│   │   ├── models/  (1 items)
+│   │   │   └── bistable_rd.py  [  21.1 KB]  2026-02-20 14:43
+│   │   ├── scenarios/  (1 items)
+│   │   │   └── engine.py  [   7.3 KB]  2026-02-20 14:43
+│   │   ├── spatial/  (1 items)
+│   │   │   └── graph.py  [   5.4 KB]  2026-02-20 14:43
+│   │   ├── base.py  [  10.6 KB]  2026-02-20 14:42
+│   │   └── demo.py  [   8.0 KB]  2026-02-20 14:44
+│   ├── ingestion/  (10 items)
+│   │   ├── __init__.py  [   0.0 B]  2026-02-20 08:23
+│   │   ├── buergerbegehren.py  [  15.2 KB]  2026-02-21 04:50
+│   │   ├── bundeswahlleiter_kreis.py  [  14.3 KB]  2026-02-20 09:15
+│   │   ├── diagnose_mapping.py  [   4.9 KB]  2026-02-20 18:10
+│   │   ├── freiwilligensurvey.py  [  10.0 KB]  2026-02-21 04:50
+│   │   ├── local_media.py  [  11.1 KB]  2026-02-21 04:50
+│   │   ├── phase1_proxies.py  [   5.9 KB]  2026-02-20 08:17
+│   │   ├── registergericht_kreis.py  [  29.5 KB]  2026-02-20 18:08
+│   │   └── vereinsregister.py  [  35.3 KB]  2026-02-20 18:10
+│   ├── models/  (3 items)
+│   │   ├── __init__.py  [   0.0 B]  2026-02-20 08:23
+│   │   └── scoring_cei.py  [   7.4 KB]  2026-02-21 06:28
+│   ├── sql/  (1 items)
+│   │   └── 004_civic_elasticity.sql  [   7.2 KB]  2026-02-20 14:54
+│   ├── __init__.py  [   0.0 B]  2026-02-20 08:23
+│   ├── dashboard_pages.py  [  29.2 KB]  2026-02-21 05:05
+│   ├── diagnose_cei_dimensions.py  [  21.4 KB]  2026-02-21 06:29
+│   ├── README.md  [   5.5 KB]  2026-02-20 08:24
+│   ├── run_csre.py  [   9.3 KB]  2026-02-21 06:28
+│   └── validate_cei.py  [  56.7 KB]  2026-02-21 06:29
+├── data/  (2 items)
+│   ├── buergerbegehren/  (0 items)
+│   └── local_media/  (0 items)
+├── Documents/  (9 items)
+│   ├── btw25_dsb_kerg.pdf  [  55.9 KB]  2026-02-20 09:06
+│   ├── btw25_dsb_kerg2.pdf  [  65.3 KB]  2026-02-20 09:06
+│   ├── cei_dimension_diagnostics.md  [   6.4 KB]  2026-02-21 06:42
+│   ├── civic_society_resilience_elasticity.docx  [  20.1 KB]  2026-02-20 07:56
+│   ├── CSRE_Aquifer_Formalization.md  [  36.1 KB]  2026-02-20 14:02
+│   ├── CSRE_Decision_Support_System.md  [  13.5 KB]  2026-02-20 14:49
+│   ├── CSRE_Doctoral_Proposal_Reframed.md  [  32.9 KB]  2026-02-20 13:52
+│   ├── SocialChangeModels.pdf  [ 454.5 KB]  2026-02-20 15:16
+│   └── Theories of Social Change and Community Development – Preparing for the Masters ASWB Exam.pdf  [ 562.4 KB]  2026-02-20 15:16
+├── geo/  (4 items)
+│   ├── __init__.py  [   0.0 B]  2026-02-20 05:20
+│   ├── load_geometries.py  [   7.4 KB]  2026-02-20 05:19
+│   └── load_kreise.py  [   6.1 KB]  2026-02-20 06:58
+├── ingestion/  (10 items)
+│   ├── __init__.py  [   0.0 B]  2026-02-19 15:17
+│   ├── acled.py  [  10.4 KB]  2026-02-20 03:13
+│   ├── destatis.py  [  14.6 KB]  2026-02-19 18:55
+│   ├── elections.py  [   7.2 KB]  2026-02-19 15:19
+│   ├── elections_states.py  [  10.8 KB]  2026-02-20 05:21
+│   ├── eurostat.py  [   2.6 KB]  2026-02-19 18:48
+│   ├── inkar.py  [  24.1 KB]  2026-02-20 13:55
+│   ├── regionalstatistik.py  [  15.0 KB]  2026-02-20 06:59
+│   └── vdem.py  [   5.7 KB]  2026-02-19 15:20
+├── models/  (3 items)
+│   ├── __init__.py  [   0.0 B]  2026-02-19 15:20
+│   └── scoring.py  [  13.0 KB]  2026-02-21 06:32
+├── output/  (3 items)
+│   ├── cei_dimension_diagnostics.md  [   2.2 KB]  2026-02-21 06:33
+│   ├── diagnose_ar_dimensions.png  [ 110.8 KB]  2026-02-21 06:33
+│   └── diagnose_bc_skew.png  [  87.2 KB]  2026-02-21 06:33
+├── outputs/  (1 items)
+│   └── cei_validation/  (16 items)
+│       ├── 01_distributions.png  [ 125.4 KB]  2026-02-21 06:36
+│       ├── 02_land_boxplot.png  [ 108.8 KB]  2026-02-21 06:36
+│       ├── 03_east_west.png  [ 104.1 KB]  2026-02-21 06:36
+│       ├── 04_dim_correlations.png  [ 248.0 KB]  2026-02-21 06:36
+│       ├── 05_indicator_norms.png  [ 187.5 KB]  2026-02-21 06:36
+│       ├── 06_completeness_heatmap.png  [ 156.2 KB]  2026-02-21 06:36
+│       ├── 07_dri_vs_cei.png  [ 108.0 KB]  2026-02-21 06:36
+│       ├── 08_indicator_ranges.png  [  67.3 KB]  2026-02-21 06:36
+│       ├── 10_n_indicator_sensitivity.png  [  51.5 KB]  2026-02-21 06:36
+│       ├── 11_within_land_cv.png  [ 101.5 KB]  2026-02-21 06:36
+│       ├── 12_temporal_depth.png  [ 117.6 KB]  2026-02-21 06:36
+│       ├── 13_cronbach_alpha.png  [  46.2 KB]  2026-02-21 06:36
+│       ├── cei_observations.csv  [ 532.0 KB]  2026-02-21 06:36
+│       ├── cei_report.html  [   1.3 MB]  2026-02-21 06:36
+│       ├── cei_scores.csv  [  29.9 KB]  2026-02-21 06:36
+│       └── cei_wide_matrix.csv  [ 109.0 KB]  2026-02-21 06:36
+├── sql/  (5 items)
+│   ├── 001_schema.sql  [  12.0 KB]  2026-02-19 18:48
+│   ├── 002_postgis_views.sql  [   6.9 KB]  2026-02-20 05:21
+│   ├── 003_kreis_views.sql  [   6.6 KB]  2026-02-20 07:00
+│   ├── 004_civic_elasticity.sql  [   7.2 KB]  2026-02-20 14:55
+│   └── queries.sql  [   5.3 KB]  2026-02-19 15:21
+├── utils/  (3 items)
+│   ├── __init__.py  [   0.0 B]  2026-02-19 15:17
+│   └── db.py  [   5.6 KB]  2026-02-19 15:17
+├── {config,ingestion,models,utils,sql,docs}/  (0 items)
+├── .env.example  [ 472.0 B]  2026-02-19 15:15
+├── .gitignore  [   4.5 KB]  2026-02-20 12:52
+├── csre_structure.txt  [   0.0 B]  2026-02-21 07:12
+├── dashboard.py  [  53.5 KB]  2026-02-21 05:06
+├── discover_structure.py  [   7.1 KB]  2026-02-21 07:12
+├── peek_inkar.py  [   3.3 KB]  2026-02-20 09:35
+├── README.md  [   2.2 KB]  2026-02-19 15:15
+├── requirements.txt  [ 146.0 B]  2026-02-20 04:19
+├── run_all.py  [   8.9 KB]  2026-02-20 07:01
+└── setup_db.py  [   1.8 KB]  2026-02-19 15:20
+
+────────────────────────────────────────────────────────────────────────
+2. SUMMARY
+────────────────────────────────────────────────────────────────────────
+  Total directories:  23
+  Total files:        85
+  Total size:            5.3 MB
+
+────────────────────────────────────────────────────────────────────────
+3. FILE TYPES
+────────────────────────────────────────────────────────────────────────
+  .py             44 file(s)
+  .png            14 file(s)
+  .md              7 file(s)
+  .sql             6 file(s)
+  .pdf             4 file(s)
+  .csv             3 file(s)
+  .txt             2 file(s)
+  .toml            1 file(s)
+  .docx            1 file(s)
+  .html            1 file(s)
+  .example         1 file(s)
+  (no ext)         1 file(s)
+
+────────────────────────────────────────────────────────────────────────
+4. PYTHON MODULE INDEX
+────────────────────────────────────────────────────────────────────────
+  config/__init__.py                                  
+  config/settings.py                                  Configuration for Democratic Resilience Index prototype.
+  csre/__init__.py                                    
+  csre/dashboard_pages.py                             Dashboard integration for Civic Elasticity pages.
+  csre/diagnose_cei_dimensions.py                     CEI Dimension Diagnostics
+  csre/dss/base.py                                    CSRE Decision Support System — Base Classes
+  csre/dss/demo.py                                    CSRE Decision Support System — Demo
+  csre/dss/models/bistable_rd.py                      Bistable Reaction-Diffusion Model for Civic Capacity
+  csre/dss/scenarios/engine.py                        CSRE Decision Support System — Scenario Engine
+  csre/dss/spatial/graph.py                           CSRE Decision Support System — Spatial Graph
+  csre/ingestion/__init__.py                          
+  csre/ingestion/buergerbegehren.py                   Phase 4b: Bürgerbegehren — Citizen Initiatives & Referendums.
+  csre/ingestion/bundeswahlleiter_kreis.py            Phase 2 — Bundeswahlleiterin Voter Turnout Ingestion.
+  csre/ingestion/diagnose_mapping.py                  Quick diagnostic: measure coverage improvement from enhanced Registergericht map
+  csre/ingestion/freiwilligensurvey.py                Phase 4a: Freiwilligensurvey — Volunteer Engagement Rates.
+  csre/ingestion/local_media.py                       Phase 4c: Local Media Density — Media Pluralism Indicator.
+  csre/ingestion/phase1_proxies.py                    Phase 1 — Derive civic elasticity proxy indicators from existing INKAR data.
+  csre/ingestion/registergericht_kreis.py             Registergericht → Kreis AGS mapping for OffeneRegister VR entries.
+  csre/ingestion/vereinsregister.py                   CSRE Phase 3: Vereinsregister Ingestion
+  csre/models/__init__.py                             
+  csre/models/scoring_cei.py                          Civic Elasticity Index (CEI) scoring.
+  csre/run_csre.py                                    CSRE Pipeline Orchestrator.
+  csre/validate_cei.py                                CEI Validation & Exploratory Data Analysis
+  dashboard.py                                        Democratic Resilience Index — Streamlit Dashboard
+  discover_structure.py                               CSRE Project Structure Discovery Script
+  geo/__init__.py                                     
+  geo/load_geometries.py                              Load Bundesland boundary geometries into PostGIS.
+  geo/load_kreise.py                                  Load Kreis (district) boundary geometries into PostGIS.
+  ingestion/__init__.py                               
+  ingestion/acled.py                                  Ingestion for ACLED (Armed Conflict Location & Event Data).
+  ingestion/destatis.py                               Ingestion client for Destatis GENESIS REST API.
+  ingestion/elections.py                              Ingestion for Bundeswahlleiter (Federal Returning Officer) election data.
+  ingestion/elections_states.py                       Bundesland-level election results for Bundestag elections.
+  ingestion/eurostat.py                               Ingestion for Eurostat-sourced indicators.
+  ingestion/inkar.py                                  INKAR (Indikatoren und Karten zur Raum- und Stadtentwicklung) data client.
+  ingestion/regionalstatistik.py                      Ingestion client for Regionalstatistik GENESIS REST API.
+  ingestion/vdem.py                                   Ingestion for V-Dem (Varieties of Democracy) dataset.
+  models/__init__.py                                  
+  models/scoring.py                                   Normalization and composite index computation.
+  peek_inkar.py                                       Quick peek at INKAR 2025 ZIP structure — run this first.
+  run_all.py                                          Democratic Resilience Index — Main Ingestion Pipeline
+  setup_db.py                                         Initialize the Democratic Resilience Index database.
+  utils/__init__.py                                   
+  utils/db.py                                         Database connection and helper utilities.
+
+────────────────────────────────────────────────────────────────────────
+5. SQL FILE INDEX
+────────────────────────────────────────────────────────────────────────
+  csre/sql/004_civic_elasticity.sql                   ============================================================================
+  sql/001_schema.sql                                  ============================================================================
+  sql/002_postgis_views.sql                           ============================================================================
+  sql/003_kreis_views.sql                             ============================================================================
+  sql/004_civic_elasticity.sql                        ============================================================================
+  sql/queries.sql                                     ============================================================================
+
+────────────────────────────────────────────────────────────────────────
+6. CONFIGURATION FILES
+────────────────────────────────────────────────────────────────────────
+  .env.example
+  .streamlit/config.toml
+  requirements.txt
+
+========================================================================
+END OF STRUCTURE REPORT
+========================================================================

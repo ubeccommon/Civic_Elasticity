@@ -458,6 +458,10 @@ def run_checks(data: dict) -> list[Check]:
             ))
 
     # ── 10. Cronbach's alpha per dimension ────────────────────
+    # Uses coverage-aware computation to avoid listwise deletion
+    # artifacts from partial-coverage indicators (e.g. voter turnout
+    # covering 144/400 Kreise). The authoritative α is computed on
+    # full-coverage indicators; complete-cases α is supplementary.
     wide = data.get("wide_scores", pd.DataFrame())
     if not wide.empty:
         wide_pivot = wide.pivot_table(
@@ -465,18 +469,41 @@ def run_checks(data: dict) -> list[Check]:
             values="norm_score"
         ).dropna(axis=1, how="all")
 
+        # Store for figure 13
+        data["_alpha_results"] = {}
+
         if not ind.empty:
             for dim in ["assoc_regen", "bridging_capital", "norm_renego"]:
                 dim_keys = ind[ind["dimension"] == dim]["indicator_key"].tolist()
                 dim_items = [c for c in dim_keys if c in wide_pivot.columns]
                 if len(dim_items) >= 2:
-                    alpha = _cronbach_alpha(wide_pivot[dim_items].dropna())
+                    result = _cronbach_alpha_coverage_aware(wide_pivot, dim_items)
                     label = DIMENSION_LABELS.get(dim, dim)
-                    checks.append(Check(
-                        f"Cronbach α — {label}",
-                        alpha > 0.5,  # exploratory threshold
-                        f"α={alpha:.3f} (k={len(dim_items)})"
-                    ))
+                    data["_alpha_results"][dim] = result
+
+                    if result is None:
+                        continue
+
+                    # Use full-coverage α as the primary check
+                    if result["full_alpha"] is not None:
+                        alpha = result["full_alpha"]
+                        detail = f"α={alpha:.3f} (k={result['full_k']}, n={result['full_n']})"
+                        if result["partial_items"]:
+                            detail += (f" [excl. partial: "
+                                       f"{', '.join(c.replace('ce_', '') for c in result['partial_items'])}]")
+                        checks.append(Check(
+                            f"Cronbach α — {label}",
+                            alpha > 0.5,  # exploratory threshold
+                            detail
+                        ))
+                    elif result["complete_alpha"] is not None:
+                        # Fallback: no full-coverage subset, use complete cases
+                        alpha = result["complete_alpha"]
+                        checks.append(Check(
+                            f"Cronbach α — {label}",
+                            alpha > 0.5,
+                            f"α={alpha:.3f} (k={result['complete_k']}, n={result['complete_n']}, complete cases)"
+                        ))
 
     # ── 11. Within-Land coefficient of variation ──────────────
     #    If Land-level proxies dominate, within-Land CV will be ~0
@@ -551,6 +578,66 @@ def _cronbach_alpha(df: pd.DataFrame) -> float:
     if total_var == 0:
         return 0.0
     return (k / (k - 1)) * (1 - item_vars.sum() / total_var)
+
+
+# Coverage threshold: indicators with fewer non-null values than this
+# fraction of the maximum coverage are treated as "partial coverage"
+_COVERAGE_THRESHOLD = 0.80
+
+
+def _cronbach_alpha_coverage_aware(wide_pivot, dim_items):
+    """Compute Cronbach's α handling partial-coverage indicators.
+
+    Returns dict with:
+        full_alpha:     α on full-coverage indicators only (authoritative)
+        full_n:         number of Kreise used for full_alpha
+        full_k:         number of full-coverage indicators
+        full_items:     list of full-coverage indicator keys
+        complete_alpha: α on all indicators, listwise deletion (supplementary)
+        complete_n:     number of Kreise used for complete_alpha
+        complete_k:     number of all indicators
+        partial_items:  list of partial-coverage indicator keys
+    """
+    sub = wide_pivot[[c for c in dim_items if c in wide_pivot.columns]]
+    if sub.empty or sub.shape[1] < 2:
+        return None
+
+    # Classify indicators by coverage
+    coverage = sub.notna().sum()
+    max_coverage = coverage.max()
+    threshold = max_coverage * _COVERAGE_THRESHOLD
+
+    full_items = coverage[coverage >= threshold].index.tolist()
+    partial_items = coverage[coverage < threshold].index.tolist()
+
+    result = {
+        "partial_items": partial_items,
+        "full_items": full_items,
+    }
+
+    # Full-coverage α (authoritative)
+    if len(full_items) >= 2:
+        full_df = sub[full_items].dropna()
+        result["full_alpha"] = _cronbach_alpha(full_df)
+        result["full_n"] = len(full_df)
+        result["full_k"] = len(full_items)
+    else:
+        result["full_alpha"] = None
+        result["full_n"] = 0
+        result["full_k"] = len(full_items)
+
+    # Complete-cases α (all indicators, supplementary)
+    complete_df = sub.dropna()
+    if len(complete_df) >= 5 and sub.shape[1] >= 2:
+        result["complete_alpha"] = _cronbach_alpha(complete_df)
+        result["complete_n"] = len(complete_df)
+        result["complete_k"] = sub.shape[1]
+    else:
+        result["complete_alpha"] = None
+        result["complete_n"] = len(complete_df)
+        result["complete_k"] = sub.shape[1]
+
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -931,22 +1018,42 @@ def make_figures(data: dict) -> dict:
         fig.tight_layout()
         figs["12_temporal_depth"] = fig
 
-    # ── Fig 13: Cronbach's alpha bar chart ─────────────────────
+    # ── Fig 13: Cronbach's alpha bar chart (coverage-aware) ────
+    alpha_results = data.get("_alpha_results", {})
     if not wide.empty:
-        wide_pivot = wide.pivot_table(
-            index="ags_code", columns="indicator_key",
-            values="norm_score"
-        ).dropna(axis=1, how="all")
+        if not alpha_results:
+            # Recompute if not cached from checks
+            wide_pivot = wide.pivot_table(
+                index="ags_code", columns="indicator_key",
+                values="norm_score"
+            ).dropna(axis=1, how="all")
+            ind_df = data.get("indicators", pd.DataFrame())
+            for dim in ["assoc_regen", "bridging_capital", "norm_renego"]:
+                if not ind_df.empty:
+                    dim_keys = ind_df[ind_df["dimension"] == dim]["indicator_key"].tolist()
+                    dim_items = [c for c in dim_keys if c in wide_pivot.columns]
+                    if len(dim_items) >= 2:
+                        alpha_results[dim] = _cronbach_alpha_coverage_aware(
+                            wide_pivot, dim_items)
 
-        ind_df = data.get("indicators", pd.DataFrame())
+        # Build bar data from coverage-aware results
         alphas = {}
+        annotations = {}
         for dim in ["assoc_regen", "bridging_capital", "norm_renego"]:
-            if not ind_df.empty:
-                dim_keys = ind_df[ind_df["dimension"] == dim]["indicator_key"].tolist()
-                dim_items = [c for c in dim_keys if c in wide_pivot.columns]
-                if len(dim_items) >= 2:
-                    alpha = _cronbach_alpha(wide_pivot[dim_items].dropna())
-                    alphas[DIMENSION_LABELS.get(dim, dim)] = alpha
+            label = DIMENSION_LABELS.get(dim, dim)
+            r = alpha_results.get(dim)
+            if r and r.get("full_alpha") is not None:
+                alphas[label] = r["full_alpha"]
+                if r["partial_items"]:
+                    annotations[label] = (
+                        f"k={r['full_k']}, n={r['full_n']}\n"
+                        f"excl. {len(r['partial_items'])} partial"
+                    )
+                else:
+                    annotations[label] = f"k={r['full_k']}, n={r['full_n']}"
+            elif r and r.get("complete_alpha") is not None:
+                alphas[label] = r["complete_alpha"]
+                annotations[label] = f"k={r['complete_k']}, n={r['complete_n']} (all)"
 
         if alphas:
             fig, ax = plt.subplots(figsize=(8, 4))
@@ -960,12 +1067,19 @@ def make_figures(data: dict) -> dict:
                         label="Good (α≥0.7)")
             ax.axhline(0.5, color="orange", linestyle="--", alpha=0.5,
                         label="Acceptable (α≥0.5)")
-            for bar, val in zip(bars, alphas.values()):
+            for bar, label_key, val in zip(bars, alphas.keys(), alphas.values()):
                 ax.text(bar.get_x() + bar.get_width()/2, val + 0.02,
                         f"α={val:.3f}", ha="center", fontsize=10, fontweight="bold")
+                note = annotations.get(label_key, "")
+                if note:
+                    ax.text(bar.get_x() + bar.get_width()/2, val * 0.5,
+                            note, ha="center", fontsize=7, color="white",
+                            fontstyle="italic")
             ax.set_ylabel("Cronbach's α")
-            ax.set_title("Internal Consistency per Dimension", fontweight="bold")
-            ax.set_ylim(0, 1.05)
+            ax.set_title("Internal Consistency per Dimension\n"
+                          "(full-coverage indicators; partial-coverage excluded)",
+                          fontweight="bold", fontsize=10)
+            ax.set_ylim(min(0, min(alphas.values()) - 0.1), 1.05)
             ax.legend(fontsize=8)
             fig.tight_layout()
             figs["13_cronbach_alpha"] = fig

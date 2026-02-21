@@ -1,0 +1,378 @@
+==============================================================================
+  CSRE DATABASE DOCUMENTATION (v2)
+  Generated: 2026-02-21 08:20:00
+  Database: democratic_resilience
+==============================================================================
+
+==============================================================================
+  1. SERVER INFO
+==============================================================================
+  PostgreSQL version       : PostgreSQL 14.20 (Ubuntu 14.20-0ubuntu0.22.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 11.4.0-1ubuntu1~22.04.2) 11.4.0, 64-bit
+  PostGIS version          : POSTGIS="3.4.1 ca035b9" [EXTENSION] PGSQL="140" GEOS="3.12.1-CAPI-1.18.1" PROJ="9.3.1 NETWORK_ENABLED=OFF URL_ENDPOINT=https://cdn.proj.org USER_WRITABLE_DIRECTORY=/tmp/proj DATABASE_PATH=/usr/share/proj/proj.db" LIBXML="2.9.13" LIBJSON="0.15" LIBPROTOBUF="1.3.3" WAGYU="0.5.0 (Internal)"
+  Database size            : 140 MB
+
+==============================================================================
+  2. TABLES (row counts + sizes)
+==============================================================================
+  Table                                                  Rows        Size
+  ──────────────────────────────────────────────── ──────────  ──────────
+  dri.civic_elasticity_index                              440     8416 kB
+  dri.data_sources                                         11       48 kB
+  dri.elasticity_dimension_map                             16       64 kB
+  dri.events                                                0       48 kB
+  dri.indicators                                           39       80 kB
+  dri.ingestion_log                                        58       64 kB
+  dri.layer_indices                                    11,994     4872 kB
+  dri.mv_east_west                                         22       24 kB
+  dri.mv_kreis_snapshot                                     0  8192 bytes
+  dri.normalized_scores                               232,110       59 MB
+  dri.observations                                    116,487       30 MB
+  dri.regions                                             851     2200 kB
+  dri.resilience_index                                 11,966     5744 kB
+  public.bundeslaender                                     16       40 kB
+  public.composite_scores                                   0       32 kB
+  public.covid_kreis                                   23,760     2768 kB
+  public.election_party_results                         4,608      712 kB
+  public.election_results                                 864      184 kB
+  public.indicators                                        15       32 kB
+  public.kreis_annual                                  28,656     4904 kB
+  public.kreis_monthly                                 27,648     3936 kB
+  public.kreise                                           144      104 kB
+  public.land_annual                                        0       32 kB
+  public.mv_bbsr_comparison                               796      112 kB
+  public.mv_east_west                                     199       24 kB
+  public.mv_kreis_latest                                1,584      192 kB
+  public.pipeline_log                                       7       32 kB
+  public.spatial_ref_sys                                8,500     7144 kB
+  public.wahlkreise                                         0       24 kB
+  public.wk_kreis_concordance                               0  8192 bytes
+
+==============================================================================
+  3. INDICATOR INVENTORY
+==============================================================================
+
+  Layer: deep
+   ID  Indicator Key                       Dir        Obs Regions  Source
+  ───  ─────────────────────────────────── ────── ─────── ───────  ───────────────
+    4  education_tertiary_share            positive      28       1  destatis
+    1  gini_coefficient                    negative      20       1  destatis
+   31  inkar_broadband                     positive   2,000     400  inkar
+   29  inkar_child_poverty                 negative   3,200     400  inkar
+   26  inkar_gdp_per_capita                positive  11,200     400  inkar
+   28  inkar_migration_balance             neutral  11,600     400  inkar
+   30  inkar_physician_density             positive   3,200     400  inkar
+   27  inkar_population_density            neutral   7,600     400  inkar
+   32  inkar_sgb2_rate                     negative   5,600     400  inkar
+   25  inkar_unemployment                  negative  10,400     400  inkar
+    2  population_density                  neutral      75       1  destatis
+    8  population_total                    neutral      75       1  destatis
+    3  unemployment_rate                   negative      19       1  destatis
+
+  Layer: elasticity
+   ID  Indicator Key                       Dir        Obs Regions  Source
+  ───  ─────────────────────────────────── ────── ─────── ───────  ───────────────
+   21  ce_broadband                        positive   2,000     400  csre
+   19  ce_child_poverty_inv                negative   3,200     400  csre
+   43  ce_citizen_initiatives              positive     400     400  mehr_demokratie
+   16  ce_gdp_capacity                     positive  11,200     400  csre
+   44  ce_initiative_success_rate          positive     400     400  mehr_demokratie
+   45  ce_local_media_density              positive     400     400  landesmedienanstalten
+   20  ce_net_migration                    positive  11,600     400  csre
+   22  ce_physician_density                positive   3,200     400  csre
+   17  ce_pop_density                      positive   7,600     400  csre
+   18  ce_sgb2_inv                         negative   5,600     400  csre
+   15  ce_unemployment_inv                 negative  10,400     400  csre
+   34  ce_verein_births                    positive       0       0  vereinsregister
+   33  ce_verein_density                   positive     431     431  vereinsregister
+   36  ce_verein_diversity                 positive     431     431  vereinsregister
+   35  ce_verein_net_rate                  positive       0       0  vereinsregister
+   41  ce_volunteer_rate                   positive   2,400     400  freiwilligensurvey
+   23  ce_voter_turnout_btw                positive     864     144  bundeswahlleiter
+
+  Layer: percolation
+   ID  Indicator Key                       Dir        Obs Regions  Source
+  ───  ─────────────────────────────────── ────── ─────── ───────  ───────────────
+    7  extremist_vote_share                negative      58      17  bundeswahlleiter
+    6  party_fragmentation                 neutral      58      17  bundeswahlleiter
+   12  vdem_deliberative_democracy         positive     121       1  vdem
+   13  vdem_egalitarian_democracy          positive     121       1  vdem
+    9  vdem_electoral_democracy            positive     232       1  vdem
+   10  vdem_liberal_democracy              positive     232       1  vdem
+   11  vdem_participatory_democracy        positive     232       1  vdem
+   14  vdem_press_freedom                  positive     232       1  vdem
+    5  voter_turnout                       positive      58      17  bundeswahlleiter
+
+==============================================================================
+  4. ELASTICITY DIMENSION MAP
+==============================================================================
+
+  Dimension: assoc_regen
+  Indicator Key                       Dir    Notes
+  ─────────────────────────────────── ────── ────────────────────────────────────────
+  ce_gdp_capacity                     positive GDP per capita — economic base for civic activity
+  ce_pop_density                      positive Population density — associational proximity
+  ce_unemployment_inv                 negative Inverted unemployment rate — capacity for civic or
+  ce_verein_births                    positive New VR registrations per year
+  ce_verein_density                   positive Active e.V. count per Kreis
+  ce_volunteer_rate                   positive FWS Engagementquote — Bundesland level, distribute
+
+  Dimension: bridging_capital
+  Indicator Key                       Dir    Notes
+  ─────────────────────────────────── ────── ────────────────────────────────────────
+  ce_child_poverty_inv                negative Inverted child poverty — intergenerational social 
+  ce_net_migration                    positive Net migration balance — openness / social mixing
+  ce_sgb2_inv                         negative Inverted SGB II rate — welfare dependency (bridgin
+  ce_verein_diversity                 positive Shannon diversity of Verein themes
+
+  Dimension: norm_renego
+  Indicator Key                       Dir    Notes
+  ─────────────────────────────────── ────── ────────────────────────────────────────
+  ce_broadband                        positive Broadband access — digital deliberation infrastruc
+  ce_citizen_initiatives              positive Cumulative Bürgerbegehren per 100k (Land or Kreis 
+  ce_initiative_success_rate          positive Success rate of citizen initiatives (Land or Kreis
+  ce_local_media_density              positive Local media outlets — proxy for local public spher
+  ce_physician_density                positive GP density — trust in local public goods
+  ce_voter_turnout_btw                positive Bundestag election turnout — democratic participat
+
+==============================================================================
+  5. OBSERVATION COVERAGE BY INDICATOR
+==============================================================================
+  Indicator                           Layer        Level        Obs Regions          From            To
+  ─────────────────────────────────── ──────────── ──────── ─────── ───────  ────────────  ────────────
+  education_tertiary_share            deep         bund          28       1    1997-01-01    2024-01-01
+  gini_coefficient                    deep         bund          20       1    2005-01-01    2024-01-01
+  inkar_broadband                     deep         kreis      2,000     400    2017-01-01    2023-01-01
+  inkar_child_poverty                 deep         kreis      3,200     400    2016-01-01    2023-01-01
+  inkar_gdp_per_capita                deep         kreis     11,200     400    1995-01-01    2022-01-01
+  inkar_migration_balance             deep         kreis     11,600     400    1995-01-01    2023-01-01
+  inkar_physician_density             deep         kreis      3,200     400    2015-01-01    2022-01-01
+  inkar_population_density            deep         kreis      7,600     400    1996-01-01    2023-01-01
+  inkar_sgb2_rate                     deep         kreis      5,600     400    2010-01-01    2023-01-01
+  inkar_unemployment                  deep         kreis     10,400     400    1998-01-01    2023-01-01
+  population_density                  deep         bund          75       1    1950-12-31    2024-12-31
+  population_total                    deep         bund          75       1    1950-12-31    2024-12-31
+  unemployment_rate                   deep         bund          19       1    2007-01-01    2025-01-01
+  ce_broadband                        elasticity   kreis      2,000     400    2017-01-01    2023-01-01
+  ce_child_poverty_inv                elasticity   kreis      3,200     400    2016-01-01    2023-01-01
+  ce_citizen_initiatives              elasticity   kreis        400     400    2021-01-01    2021-01-01
+  ce_gdp_capacity                     elasticity   kreis     11,200     400    1995-01-01    2022-01-01
+  ce_initiative_success_rate          elasticity   kreis        400     400    2021-01-01    2021-01-01
+  ce_local_media_density              elasticity   kreis        400     400    2022-01-01    2022-01-01
+  ce_net_migration                    elasticity   kreis     11,600     400    1995-01-01    2023-01-01
+  ce_physician_density                elasticity   kreis      3,200     400    2015-01-01    2022-01-01
+  ce_pop_density                      elasticity   kreis      7,600     400    1996-01-01    2023-01-01
+  ce_sgb2_inv                         elasticity   kreis      5,600     400    2010-01-01    2023-01-01
+  ce_unemployment_inv                 elasticity   kreis     10,400     400    1998-01-01    2023-01-01
+  ce_verein_density                   elasticity   kreis        431     431    2019-01-01    2019-01-01
+  ce_verein_diversity                 elasticity   kreis        431     431    2019-01-01    2019-01-01
+  ce_volunteer_rate                   elasticity   kreis      2,400     400    1999-01-01    2024-01-01
+  ce_voter_turnout_btw                elasticity   kreis        864     144    2002-09-22    2021-09-22
+  extremist_vote_share                percolation  bund          10       1    1990-12-02    2025-02-23
+  extremist_vote_share                percolation  land          48      16    2017-09-24    2025-02-23
+  party_fragmentation                 percolation  bund          10       1    1990-12-02    2025-02-23
+  party_fragmentation                 percolation  land          48      16    2017-09-24    2025-02-23
+  vdem_deliberative_democracy         percolation  bund         121       1    1900-01-01    2024-01-01
+  vdem_egalitarian_democracy          percolation  bund         121       1    1900-01-01    2024-01-01
+  vdem_electoral_democracy            percolation  bund         232       1    1789-01-01    2024-01-01
+  vdem_liberal_democracy              percolation  bund         232       1    1789-01-01    2024-01-01
+  vdem_participatory_democracy        percolation  bund         232       1    1789-01-01    2024-01-01
+  vdem_press_freedom                  percolation  bund         232       1    1789-01-01    2024-01-01
+  voter_turnout                       percolation  bund          10       1    1990-12-02    2025-02-23
+  voter_turnout                       percolation  land          48      16    2017-09-24    2025-02-23
+
+  Total observations: 116,487
+
+==============================================================================
+  6. NORMALIZED SCORES COVERAGE
+==============================================================================
+  Indicator                           Layer      Method     Count     Avg     Min     Max
+  ─────────────────────────────────── ────────── ──────── ─────── ─────── ─────── ───────
+  education_tertiary_share            deep       minmax        28  0.8475  0.0000  1.0000
+  education_tertiary_share            deep       rank          28  0.5000  0.0000  1.0000
+  gini_coefficient                    deep       minmax        20  0.3460  0.0000  1.0000
+  gini_coefficient                    deep       rank          20  0.5079  0.0000  1.0000
+  inkar_broadband                     deep       minmax     2,000  0.8646  0.0000  1.0000
+  inkar_broadband                     deep       rank       2,000  0.4997  0.0000  1.0000
+  inkar_child_poverty                 deep       minmax     3,200  0.7410  0.0000  1.0000
+  inkar_child_poverty                 deep       rank       3,200  0.5003  0.0000  1.0000
+  inkar_gdp_per_capita                deep       minmax    11,200  0.1089  0.0000  1.0000
+  inkar_gdp_per_capita                deep       rank      11,200  0.4998  0.0000  1.0000
+  inkar_migration_balance             deep       minmax    11,600  0.8629  0.0000  1.0000
+  inkar_migration_balance             deep       rank      11,600  0.4997  0.0000  1.0000
+  inkar_physician_density             deep       minmax     3,200  0.3653  0.0000  1.0000
+  inkar_physician_density             deep       rank       3,200  0.4976  0.0000  1.0000
+  inkar_population_density            deep       minmax     7,600  0.1034  0.0000  1.0000
+  inkar_population_density            deep       rank       7,600  0.5000  0.0000  1.0000
+  inkar_sgb2_rate                     deep       minmax     5,600  0.7129  0.0000  1.0000
+  inkar_sgb2_rate                     deep       rank       5,600  0.5004  0.0000  1.0000
+  inkar_unemployment                  deep       minmax    10,400  0.7417  0.0000  1.0000
+  inkar_unemployment                  deep       rank      10,400  0.5007  0.0000  1.0000
+  population_density                  deep       minmax        75  0.5715  0.0000  1.0000
+  population_density                  deep       rank          75  0.5000  0.0000  1.0000
+  population_total                    deep       minmax        75  0.5715  0.0000  1.0000
+  population_total                    deep       rank          75  0.5000  0.0000  1.0000
+  unemployment_rate                   deep       minmax        19  0.6958  0.0000  1.0000
+  unemployment_rate                   deep       rank          19  0.5000  0.0000  1.0000
+  ce_broadband                        elasticity minmax     2,000  0.8646  0.0000  1.0000
+  ce_broadband                        elasticity rank       2,000  0.4997  0.0000  1.0000
+  ce_child_poverty_inv                elasticity minmax     3,200  0.7410  0.0000  1.0000
+  ce_child_poverty_inv                elasticity rank       3,200  0.5003  0.0000  1.0000
+  ce_citizen_initiatives              elasticity minmax       400  0.3104  0.0000  1.0000
+  ce_citizen_initiatives              elasticity rank         400  0.4403  0.0000  0.7619
+  ce_gdp_capacity                     elasticity minmax    11,200  0.1089  0.0000  1.0000
+  ce_gdp_capacity                     elasticity rank      11,200  0.4998  0.0000  1.0000
+  ce_initiative_success_rate          elasticity minmax       400  0.6287  0.0000  1.0000
+  ce_initiative_success_rate          elasticity rank         400  0.4399  0.0000  0.7619
+  ce_local_media_density              elasticity minmax       400  0.4190  0.0000  1.0000
+  ce_local_media_density              elasticity rank         400  0.4330  0.0000  0.9975
+  ce_net_migration                    elasticity minmax    11,600  0.8629  0.0000  1.0000
+  ce_net_migration                    elasticity rank      11,600  0.4997  0.0000  1.0000
+  ce_physician_density                elasticity minmax     3,200  0.3653  0.0000  1.0000
+  ce_physician_density                elasticity rank       3,200  0.4976  0.0000  1.0000
+  ce_pop_density                      elasticity minmax     7,600  0.1034  0.0000  1.0000
+  ce_pop_density                      elasticity rank       7,600  0.5000  0.0000  1.0000
+  ce_sgb2_inv                         elasticity minmax     5,600  0.7129  0.0000  1.0000
+  ce_sgb2_inv                         elasticity rank       5,600  0.5004  0.0000  1.0000
+  ce_unemployment_inv                 elasticity minmax    10,400  0.7417  0.0000  1.0000
+  ce_unemployment_inv                 elasticity rank      10,400  0.5007  0.0000  1.0000
+  ce_verein_density                   elasticity minmax       431  0.0533  0.0000  1.0000
+  ce_verein_density                   elasticity rank         431  0.4998  0.0000  1.0000
+  ce_verein_diversity                 elasticity minmax       431  0.8867  0.0000  1.0000
+  ce_verein_diversity                 elasticity rank         431  0.5000  0.0000  1.0000
+  ce_volunteer_rate                   elasticity minmax     2,400  0.5872  0.0000  1.0000
+  ce_volunteer_rate                   elasticity rank       2,400  0.4288  0.0000  0.8922
+  ce_voter_turnout_btw                elasticity rank         864  0.4948  0.0000  1.0000
+  extremist_vote_share                percolation minmax        58  0.5932  0.0000  1.0000
+  extremist_vote_share                percolation rank          58  0.5603  0.0000  1.0000
+  party_fragmentation                 percolation minmax        58  0.6073  0.0000  1.0000
+  party_fragmentation                 percolation rank          58  0.4397  0.0000  1.0000
+  vdem_deliberative_democracy         percolation minmax       121  0.6816  0.0000  1.0000
+  vdem_deliberative_democracy         percolation rank         121  0.4902  0.0000  0.9833
+  vdem_egalitarian_democracy          percolation minmax       121  0.6548  0.0000  1.0000
+  vdem_egalitarian_democracy          percolation rank         121  0.4933  0.0000  0.9833
+  vdem_electoral_democracy            percolation minmax       232  0.4247  0.0000  1.0000
+  vdem_electoral_democracy            percolation rank         232  0.4789  0.0000  0.9913
+  vdem_liberal_democracy              percolation minmax       232  0.4285  0.0000  1.0000
+  vdem_liberal_democracy              percolation rank         232  0.4803  0.0000  0.9913
+  vdem_participatory_democracy        percolation minmax       232  0.3998  0.0000  1.0000
+  vdem_participatory_democracy        percolation rank         232  0.4807  0.0000  0.9913
+  vdem_press_freedom                  percolation minmax       232  0.5645  0.0000  1.0000
+  vdem_press_freedom                  percolation rank         232  0.4717  0.0000  0.9091
+  voter_turnout                       percolation minmax        58  0.5695  0.0000  1.0000
+  voter_turnout                       percolation rank          58  0.4364  0.0000  1.0000
+
+==============================================================================
+  7. RESILIENCE INDEX SUMMARY
+==============================================================================
+  Level: bund
+    Rows: 318  Regions: 1  Years: 1789-2025  Avg: 0.4662
+  Level: kreis
+    Rows: 11,600  Regions: 400  Years: 1995-2023  Avg: 0.5153
+  Level: land
+    Rows: 48  Regions: 16  Years: 2017-2025  Avg: 0.5923
+
+==============================================================================
+  8. CIVIC ELASTICITY INDEX (CEI)
+==============================================================================
+  Level: kreis
+    Scores: 440  Regions: 440  Years: 2019-2024
+    CEI:  avg=0.4640  std=0.1329  range=[0.0000, 0.6998]
+    Avg indicators/region: 13.2
+
+==============================================================================
+  9. CEI DIMENSION SCORES
+==============================================================================
+  Dimension                     Mean      Std      N
+  ───────────────────────── ──────── ──────── ──────
+  Assoc. Regeneration         0.4585   0.1939    440
+  Bridging Capital            0.4909   0.2246    440
+  Norm. Renegotiation         0.4634   0.1466    400
+
+==============================================================================
+  10. EAST vs WEST CEI
+==============================================================================
+  Group        N     CEI     Std      AR      BC      NR
+  ──────── ───── ─────── ─────── ─────── ─────── ───────
+  East        76  0.4102  0.0709  0.3099  0.4663  0.4542
+  West       364  0.4752  0.1399  0.4895  0.4960  0.4656
+
+==============================================================================
+  11. INGESTION LOG (last 20)
+==============================================================================
+    ID  Source               Indicator                 Status     Rows  Error
+  ────  ──────────────────── ───────────────────────── ──────── ──────  ──────────────────────────────
+    58  csre                 ce_physician_density      success     400  
+    57  csre                 ce_broadband              success     200  
+    56  csre                 ce_net_migration          success   1,200  
+    55  csre                 ce_child_poverty_inv      success     400  
+    54  csre                 ce_sgb2_inv               success     600  
+    53  csre                 ce_pop_density            success     800  
+    52  csre                 ce_gdp_capacity           success   1,200  
+    51  csre                 ce_unemployment_inv       success   1,100  
+    50  csre                 ce_physician_density      success     400  
+    49  csre                 ce_broadband              success     200  
+    48  csre                 ce_net_migration          success   1,200  
+    47  csre                 ce_child_poverty_inv      success     400  
+    46  csre                 ce_sgb2_inv               success     600  
+    45  csre                 ce_pop_density            success     800  
+    44  csre                 ce_gdp_capacity           success   1,200  
+    43  csre                 ce_unemployment_inv       success   1,100  
+    42  inkar                inkar_sgb2_rate           success     600  
+    41  inkar                inkar_broadband           success     200  
+    40  inkar                inkar_physician_density   success     400  
+    39  inkar                inkar_child_poverty       success     400  
+
+==============================================================================
+  12. DATA FRESHNESS (latest observation per indicator)
+==============================================================================
+  Indicator                           Layer          Latest Obs              Ingested
+  ─────────────────────────────────── ──────────── ────────────  ────────────────────
+  ce_voter_turnout_btw                elasticity     2021-09-22   2026-02-21 07:54:44
+  ce_local_media_density              elasticity     2022-01-01   2026-02-21 04:54:55
+  ce_citizen_initiatives              elasticity     2021-01-01   2026-02-21 04:51:51
+  ce_initiative_success_rate          elasticity     2021-01-01   2026-02-21 04:51:51
+  ce_volunteer_rate                   elasticity     2024-01-01   2026-02-21 04:50:23
+  ce_verein_diversity                 elasticity     2019-01-01   2026-02-20 18:14:02
+  ce_verein_density                   elasticity     2019-01-01   2026-02-20 18:14:02
+  ce_physician_density                elasticity     2022-01-01   2026-02-20 14:56:20
+  ce_broadband                        elasticity     2023-01-01   2026-02-20 14:56:20
+  ce_net_migration                    elasticity     2023-01-01   2026-02-20 14:56:19
+  ce_child_poverty_inv                elasticity     2023-01-01   2026-02-20 14:56:19
+  ce_sgb2_inv                         elasticity     2023-01-01   2026-02-20 14:56:19
+  ce_pop_density                      elasticity     2023-01-01   2026-02-20 14:56:18
+  ce_gdp_capacity                     elasticity     2022-01-01   2026-02-20 14:56:18
+  ce_unemployment_inv                 elasticity     2023-01-01   2026-02-20 14:56:17
+  inkar_sgb2_rate                     deep           2023-01-01   2026-02-20 14:36:07
+  inkar_broadband                     deep           2023-01-01   2026-02-20 14:36:07
+  inkar_physician_density             deep           2022-01-01   2026-02-20 14:36:07
+  inkar_child_poverty                 deep           2023-01-01   2026-02-20 14:36:06
+  inkar_migration_balance             deep           2023-01-01   2026-02-20 14:36:06
+  inkar_population_density            deep           2023-01-01   2026-02-20 14:36:05
+  inkar_gdp_per_capita                deep           2022-01-01   2026-02-20 14:36:05
+  inkar_unemployment                  deep           2023-01-01   2026-02-20 14:36:04
+  party_fragmentation                 percolation    2025-02-23   2026-02-20 05:29:56
+  extremist_vote_share                percolation    2025-02-23   2026-02-20 05:29:56
+  voter_turnout                       percolation    2025-02-23   2026-02-20 05:29:56
+  vdem_press_freedom                  percolation    2024-01-01   2026-02-20 04:16:20
+  vdem_egalitarian_democracy          percolation    2024-01-01   2026-02-20 04:16:20
+  vdem_deliberative_democracy         percolation    2024-01-01   2026-02-20 04:16:20
+  vdem_participatory_democracy        percolation    2024-01-01   2026-02-20 04:16:20
+  vdem_liberal_democracy              percolation    2024-01-01   2026-02-20 04:16:20
+  vdem_electoral_democracy            percolation    2024-01-01   2026-02-20 04:16:20
+  gini_coefficient                    deep           2024-01-01   2026-02-19 18:58:04
+  education_tertiary_share            deep           2024-01-01   2026-02-19 18:58:02
+  unemployment_rate                   deep           2025-01-01   2026-02-19 18:57:57
+  population_total                    deep           2024-12-31   2026-02-19 18:57:50
+  population_density                  deep           2024-12-31   2026-02-19 18:45:20
+
+==============================================================================
+  13. SPATIAL COVERAGE
+==============================================================================
+  bund: 1/1 with geometry
+  kreis: 834/834 with geometry
+  land: 16/16 with geometry
+
+
+==============================================================================
+  END OF DATABASE DOCUMENTATION (v2)
+==============================================================================

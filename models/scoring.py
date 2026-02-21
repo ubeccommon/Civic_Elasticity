@@ -67,32 +67,51 @@ def normalize_all_indicators(method: str = "minmax"):
             if method == "rank":
                 # ── Rank-based normalization ──────────────────────
                 # PERCENT_RANK produces uniform [0, 1] regardless of
-                # raw distribution shape. Partition by indicator_id
-                # (redundant here since we filter, but future-proof)
-                # and by observed_date so ranks are computed within
-                # each time slice (cross-sectional ranking).
+                # raw distribution shape.
                 #
-                # For indicators with only one date (snapshots), the
-                # ranking is simply across all Kreise.
+                # PARTITION STRATEGY:
+                #   - Multi-region indicators (Kreis/Land-level): rank
+                #     cross-sectionally within each time slice
+                #     → PARTITION BY indicator_id, observed_date
+                #   - Single-region indicators (bund-level V-Dem, Destatis):
+                #     rank temporally across all dates to preserve trajectory
+                #     → PARTITION BY indicator_id
+                #
+                # Without this distinction, PERCENT_RANK() returns 0 for
+                # every row in a 1-row partition, producing degenerate
+                # scores of 0.0 (positive) or 1.0 (negative).
+
+                # Detect partition size
+                cur.execute("""
+                    SELECT COUNT(DISTINCT region_id)
+                    FROM dri.observations WHERE indicator_id = %s
+                """, (ind_id,))
+                n_regions_per_date = cur.fetchone()[0]
+
+                if n_regions_per_date <= 1:
+                    # Temporal ranking — rank across dates, not regions
+                    partition_clause = "PARTITION BY o.indicator_id"
+                    rank_label = "temporal"
+                else:
+                    # Cross-sectional ranking — standard, within each date
+                    partition_clause = "PARTITION BY o.indicator_id, o.observed_date"
+                    rank_label = "cross-sectional"
 
                 if direction == "negative":
-                    # Higher raw value = worse → flip rank
                     rank_expr = (
-                        "1.0 - PERCENT_RANK() OVER ("
-                        "  PARTITION BY o.indicator_id, o.observed_date"
-                        "  ORDER BY o.value ASC"
-                        ")"
+                        f"1.0 - PERCENT_RANK() OVER ("
+                        f"  {partition_clause}"
+                        f"  ORDER BY o.value ASC"
+                        f")"
                     )
                 else:
                     rank_expr = (
-                        "PERCENT_RANK() OVER ("
-                        "  PARTITION BY o.indicator_id, o.observed_date"
-                        "  ORDER BY o.value ASC"
-                        ")"
+                        f"PERCENT_RANK() OVER ("
+                        f"  {partition_clause}"
+                        f"  ORDER BY o.value ASC"
+                        f")"
                     )
 
-                # PERCENT_RANK uses a CTE because window functions
-                # can't be directly used in INSERT ... ON CONFLICT
                 cur.execute(f"""
                     INSERT INTO dri.normalized_scores
                         (observation_id, indicator_id, region_id,
@@ -185,8 +204,9 @@ def normalize_all_indicators(method: str = "minmax"):
             rows = cur.rowcount
             total += rows
             dir_label = f"dir={direction}" if direction != "positive" else ""
+            rank_info = f", {rank_label}" if method == "rank" else ""
             print(f"  ✓ {ind_key}: {rows} scores "
-                  f"({method}, range={val_min:.2f}–{val_max:.2f}"
+                  f"({method}{rank_info}, range={val_min:.2f}–{val_max:.2f}"
                   f"{', ' + dir_label if dir_label else ''})")
 
         conn.commit()
