@@ -1,178 +1,193 @@
 """
-CEI Scoring — Civic Elasticity Index computation.
+Civic Elasticity Index (CEI) scoring.
 
-Uses the existing normalization pipeline (models/scoring.py) to normalize
-elasticity-layer indicators, then aggregates them per dimension and
-computes the composite CEI.
+Reads normalized elasticity scores, takes the LATEST value per
+indicator per region, groups by dimension via elasticity_dimension_map,
+and computes the weighted composite.
 
-Flow:
-    1. normalize_all_indicators() already handles elasticity-layer indicators
-       (since they're registered with layer='elasticity' in dri.indicators)
-    2. This module reads the normalized scores, groups by dimension
-       (via dri.elasticity_dimension_map), and computes per-Kreis CEI scores
-    3. Results are stored in dri.civic_elasticity_index
+CEI = w₁ × mean(assoc_regen) + w₂ × mean(bridging_capital) + w₃ × mean(norm_renego)
 
-Usage:
-    python models/scoring_cei.py
-    python models/scoring_cei.py --weights 0.4 0.3 0.3
+The observed_date stored is the MAX date across all contributing
+indicators (i.e., the most recent data point feeding the composite).
 """
+from collections import defaultdict
 from utils.db import get_connection
 
-# Default weights: equal across dimensions
-DEFAULT_CEI_WEIGHTS = {
-    "assoc_regen":      1 / 3,
+DEFAULT_WEIGHTS = {
+    "assoc_regen": 1 / 3,
     "bridging_capital": 1 / 3,
-    "norm_renego":      1 / 3,
+    "norm_renego": 1 / 3,
 }
 
 
-def compute_cei(weights: dict = None):
-    """
-    Compute the Civic Elasticity Index per Kreis per year.
+def compute_cei(weights: dict = None, normalization: str = "rank"):
+    """Compute CEI for all Kreise with normalized elasticity data.
 
-    Steps:
-        1. Fetch normalized scores for all elasticity-layer indicators
-        2. Map each indicator to its dimension via elasticity_dimension_map
-        3. Average within each dimension per (region, year)
-        4. Compute weighted composite CEI
-        5. Upsert into dri.civic_elasticity_index
-    """
-    w = weights or DEFAULT_CEI_WEIGHTS
-    # Ensure weights sum to 1
-    total = sum(w.values())
-    w = {k: v / total for k, v in w.items()}
+    Strategy: For each (region, indicator) take the latest normalized
+    score, then group by dimension and compute weighted composite.
+    One CEI row per region (not per date).
 
-    print(f"\n{'='*60}")
-    print(f"Computing Civic Elasticity Index (CEI)")
-    print(f"  Weights: {w}")
-    print(f"{'='*60}\n")
+    Args:
+        weights: dimension weight dict (default: equal ⅓ each)
+        normalization: which normalization to read ('rank', 'minmax', 'zscore')
+    """
+    if weights is None:
+        weights = DEFAULT_WEIGHTS
+
+    print("\n" + "=" * 60)
+    print("CSRE: Computing Civic Elasticity Index (CEI)")
+    print(f"  Weights: {weights}")
+    print(f"  Normalization: {normalization}")
+    print("=" * 60)
 
     with get_connection() as conn:
         cur = conn.cursor()
 
-        # Step 1+2: Get normalized scores joined with dimension mapping
-        cur.execute("""
-            SELECT
-                ns.region_id,
-                ns.observed_date,
-                edm.dimension,
-                ns.score
-            FROM dri.normalized_scores ns
-            JOIN dri.indicators i ON i.id = ns.indicator_id
-            JOIN dri.elasticity_dimension_map edm ON edm.indicator_key = i.indicator_key
-            WHERE i.layer = 'elasticity'
-              AND ns.normalization = 'minmax'
-              AND ns.score IS NOT NULL
-              AND ns.region_id IS NOT NULL
-            ORDER BY ns.region_id, ns.observed_date
-        """)
-        rows = cur.fetchall()
+        # Clean stale CEI rows from previous scoring runs
+        cur.execute("DELETE FROM dri.civic_elasticity_index")
+        old_count = cur.rowcount
+        if old_count:
+            print(f"  Cleared {old_count} stale CEI rows")
+        conn.commit()
 
-        if not rows:
-            print("  ⚠ No normalized elasticity scores found.")
-            print("  Run the scoring pipeline first: python models/scoring.py")
+        # ── Step 1: Latest normalized score per (region, indicator) ──
+        # DISTINCT ON takes the most recent observed_date per combo
+        # Filter by normalization method to avoid double-counting
+        cur.execute("""
+            SELECT DISTINCT ON (o.region_id, i.indicator_key)
+                o.region_id,
+                i.indicator_key,
+                edm.dimension,
+                ns.score,
+                o.observed_date
+            FROM dri.observations o
+            JOIN dri.indicators i ON i.id = o.indicator_id
+            JOIN dri.elasticity_dimension_map edm
+                ON edm.indicator_key = i.indicator_key
+            JOIN dri.normalized_scores ns ON ns.observation_id = o.id
+            WHERE i.layer = 'elasticity'
+              AND ns.normalization = %s
+            ORDER BY o.region_id, i.indicator_key, o.observed_date DESC
+        """, (normalization,))
+
+        # ── Step 2: Group by region → dimension → indicator scores ───
+        # region_data[region_id] = {
+        #   "assoc_regen": [score1, score2, ...],
+        #   "bridging_capital": [...],
+        #   "norm_renego": [...],
+        #   "max_date": date,
+        # }
+        region_data = defaultdict(lambda: {
+            "assoc_regen": [],
+            "bridging_capital": [],
+            "norm_renego": [],
+            "max_date": None,
+        })
+
+        n_rows = 0
+        for region_id, ind_key, dimension, score, obs_date in cur.fetchall():
+            rd = region_data[region_id]
+            if dimension in rd:
+                rd[dimension].append(score)
+            if rd["max_date"] is None or obs_date > rd["max_date"]:
+                rd["max_date"] = obs_date
+            n_rows += 1
+
+        print(f"  {n_rows} (region, indicator) scores across "
+              f"{len(region_data)} regions")
+
+        if not region_data:
+            print("  ⚠ No normalized elasticity scores — run normalization first")
             cur.close()
             return 0
 
-        print(f"  Loaded {len(rows)} normalized scores")
+        # ── Step 3: Compute dimension means & CEI composite ──────────
+        # Diagnostics
+        dim_coverage = defaultdict(int)
+        dim_indicator_counts = defaultdict(list)
 
-        # Step 3: Group by (region_id, observed_date, dimension) → average
-        from collections import defaultdict
+        count = 0
+        for region_id, rd in region_data.items():
+            assoc_scores = rd["assoc_regen"]
+            bridge_scores = rd["bridging_capital"]
+            norm_scores = rd["norm_renego"]
 
-        # {(region_id, observed_date): {dimension: [scores]}}
-        grouped = defaultdict(lambda: defaultdict(list))
-        for region_id, obs_date, dimension, score in rows:
-            grouped[(region_id, obs_date)][dimension].append(score)
+            # Dimension means (only if ≥1 indicator present)
+            assoc = sum(assoc_scores) / len(assoc_scores) if assoc_scores else None
+            bridge = sum(bridge_scores) / len(bridge_scores) if bridge_scores else None
+            norm_r = sum(norm_scores) / len(norm_scores) if norm_scores else None
 
-        # Step 4: Compute dimension averages and weighted CEI
-        import json
-        inserted = 0
-        weights_json = json.dumps(w)
+            # Track coverage
+            for dim, scores in [("assoc_regen", assoc_scores),
+                                 ("bridging_capital", bridge_scores),
+                                 ("norm_renego", norm_scores)]:
+                if scores:
+                    dim_coverage[dim] += 1
+                    dim_indicator_counts[dim].append(len(scores))
 
-        for (region_id, obs_date), dims in grouped.items():
-            dim_scores = {}
-            for dim_key in ["assoc_regen", "bridging_capital", "norm_renego"]:
-                vals = dims.get(dim_key, [])
-                dim_scores[dim_key] = sum(vals) / len(vals) if vals else None
+            # Weighted composite — re-normalize if a dimension is missing
+            parts = []
+            total_weight = 0
+            if assoc is not None:
+                parts.append(weights["assoc_regen"] * assoc)
+                total_weight += weights["assoc_regen"]
+            if bridge is not None:
+                parts.append(weights["bridging_capital"] * bridge)
+                total_weight += weights["bridging_capital"]
+            if norm_r is not None:
+                parts.append(weights["norm_renego"] * norm_r)
+                total_weight += weights["norm_renego"]
 
-            # Need at least one dimension
-            available = {k: v for k, v in dim_scores.items() if v is not None}
-            if not available:
+            if total_weight == 0:
                 continue
 
-            # Weighted average, re-normalizing over available dimensions
-            w_sum = sum(w.get(k, 0) for k in available)
-            if w_sum == 0:
-                continue
-
-            cei = sum(v * w.get(k, 0) / w_sum for k, v in available.items())
+            cei = sum(parts) / total_weight
+            n_total = len(assoc_scores) + len(bridge_scores) + len(norm_scores)
+            n_dims = sum(1 for s in [assoc, bridge, norm_r] if s is not None)
+            obs_date = rd["max_date"]
 
             cur.execute("""
                 INSERT INTO dri.civic_elasticity_index
-                    (region_id, observed_date, period_type,
-                     cei_score, assoc_regen_score, bridging_capital_score,
-                     norm_renego_score, dimension_weights, method)
-                VALUES (%s, %s, 'annual', %s, %s, %s, %s, %s, 'weighted_mean')
-                ON CONFLICT (region_id, observed_date, period_type, method)
+                    (region_id, observed_date, cei_score,
+                     assoc_regen_score, bridging_capital_score,
+                     norm_renego_score, n_indicators)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (region_id, observed_date)
                 DO UPDATE SET
                     cei_score = EXCLUDED.cei_score,
                     assoc_regen_score = EXCLUDED.assoc_regen_score,
                     bridging_capital_score = EXCLUDED.bridging_capital_score,
                     norm_renego_score = EXCLUDED.norm_renego_score,
-                    dimension_weights = EXCLUDED.dimension_weights,
+                    n_indicators = EXCLUDED.n_indicators,
                     computed_at = NOW()
             """, (
-                region_id,
-                obs_date,
-                round(cei, 6),
-                dim_scores.get("assoc_regen"),
-                dim_scores.get("bridging_capital"),
-                dim_scores.get("norm_renego"),
-                weights_json,
+                region_id, obs_date, round(cei, 6),
+                round(assoc, 6) if assoc is not None else None,
+                round(bridge, 6) if bridge is not None else None,
+                round(norm_r, 6) if norm_r is not None else None,
+                n_total,
             ))
-            inserted += 1
+            count += 1
+
+            if count % 1000 == 0:
+                conn.commit()
+                print(f"\r    {count} CEI scores computed...", end="", flush=True)
 
         conn.commit()
-
-        # Summary stats
-        cur.execute("""
-            SELECT COUNT(DISTINCT region_id), COUNT(DISTINCT observed_date)
-            FROM dri.civic_elasticity_index
-        """)
-        n_regions, n_dates = cur.fetchone()
-
-        cur.execute("""
-            SELECT
-                ROUND(AVG(cei_score)::numeric, 4),
-                ROUND(MIN(cei_score)::numeric, 4),
-                ROUND(MAX(cei_score)::numeric, 4)
-            FROM dri.civic_elasticity_index
-        """)
-        avg_cei, min_cei, max_cei = cur.fetchone()
-
         cur.close()
 
-    print(f"  ✓ {inserted} CEI scores computed")
-    print(f"    Kreise: {n_regions}, Time periods: {n_dates}")
-    print(f"    CEI range: {min_cei} – {max_cei} (mean: {avg_cei})")
+    # ── Summary ───────────────────────────────────────────────
+    print(f"\r    ✓ {count} CEI scores computed and stored")
+    print(f"  Dimension coverage:")
+    for dim in ["assoc_regen", "bridging_capital", "norm_renego"]:
+        n_reg = dim_coverage.get(dim, 0)
+        counts = dim_indicator_counts.get(dim, [])
+        avg_k = sum(counts) / len(counts) if counts else 0
+        print(f"    {dim:<20} {n_reg:>4} regions, "
+              f"avg {avg_k:.1f} indicators/region")
 
-    return inserted
+    return count
 
 
 if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description="Compute Civic Elasticity Index")
-    parser.add_argument("--weights", nargs=3, type=float,
-                        metavar=("AR", "BC", "NR"),
-                        help="Dimension weights (assoc_regen bridging_capital norm_renego)")
-    args = parser.parse_args()
-
-    weights = None
-    if args.weights:
-        weights = {
-            "assoc_regen":      args.weights[0],
-            "bridging_capital": args.weights[1],
-            "norm_renego":      args.weights[2],
-        }
-
-    compute_cei(weights)
+    compute_cei()

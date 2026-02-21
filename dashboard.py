@@ -19,6 +19,7 @@ try:
         render_elasticity_map,
         render_elasticity_trends,
         render_resilience_vs_elasticity,
+        render_elasticity_indicators,
     )
     _HAS_CSRE = True
 except ImportError:
@@ -750,7 +751,8 @@ def main():
                  "📈 V-Dem Indices"]
         if _HAS_CSRE:
             pages += ["📊 Elasticity Map", "📈 Elasticity Trends",
-                      "🔬 Resilience vs Elasticity"]
+                      "🔬 Resilience vs Elasticity",
+                      "🔎 Indicator Explorer"]
         pages.append("🔬 Data Inventory")
 
         page = st.radio(
@@ -1261,6 +1263,9 @@ def main():
 
     elif _HAS_CSRE and page == "🔬 Resilience vs Elasticity":
         render_resilience_vs_elasticity(run_query)
+
+    elif _HAS_CSRE and page == "🔎 Indicator Explorer":
+        render_elasticity_indicators(run_query, make_choropleth, load_kreis_geojson)
 
     # ══════════════════════════════════════════════════════════════════════
     # PAGE: DATA INVENTORY

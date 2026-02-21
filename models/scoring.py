@@ -3,6 +3,14 @@ Normalization and composite index computation.
 
 Transforms raw observations into 0–1 resilience scores
 and aggregates them into layer-level and overall indices.
+
+Methods:
+    minmax:  (value - min) / (max - min)           — original, simple
+    rank:    PERCENT_RANK across Kreise per year    — robust to skew (OECD/JRC standard)
+    zscore:  0.5 + 0.5 × (value - μ) / σ           — preserves distance information
+
+All methods are direction-adjusted: for 'negative' indicators the score
+is inverted so that higher always means 'better for resilience/elasticity'.
 """
 from datetime import date
 from utils.db import get_connection
@@ -23,6 +31,7 @@ def normalize_all_indicators(method: str = "minmax"):
 
     Methods:
         minmax: (value - min) / (max - min)
+        rank:   PERCENT_RANK() — uniform [0,1], robust to skew
         zscore: (value - mean) / std
     """
     print(f"\n{'='*60}")
@@ -41,7 +50,7 @@ def normalize_all_indicators(method: str = "minmax"):
 
         total = 0
         for ind_id, ind_key, direction, min_exp, max_exp in indicators:
-            # Get stats for this indicator
+            # Get stats for this indicator (needed for z-score column + logging)
             cur.execute("""
                 SELECT MIN(value), MAX(value), AVG(value), STDDEV(value), COUNT(*)
                 FROM dri.observations
@@ -53,8 +62,60 @@ def normalize_all_indicators(method: str = "minmax"):
             if count == 0 or val_min is None:
                 continue
 
-            if method == "minmax":
-                # Use expected range if provided, otherwise observed range
+            z_expr = f"(o.value - {val_mean}) / NULLIF({val_std}, 0)"
+
+            if method == "rank":
+                # ── Rank-based normalization ──────────────────────
+                # PERCENT_RANK produces uniform [0, 1] regardless of
+                # raw distribution shape. Partition by indicator_id
+                # (redundant here since we filter, but future-proof)
+                # and by observed_date so ranks are computed within
+                # each time slice (cross-sectional ranking).
+                #
+                # For indicators with only one date (snapshots), the
+                # ranking is simply across all Kreise.
+
+                if direction == "negative":
+                    # Higher raw value = worse → flip rank
+                    rank_expr = (
+                        "1.0 - PERCENT_RANK() OVER ("
+                        "  PARTITION BY o.indicator_id, o.observed_date"
+                        "  ORDER BY o.value ASC"
+                        ")"
+                    )
+                else:
+                    rank_expr = (
+                        "PERCENT_RANK() OVER ("
+                        "  PARTITION BY o.indicator_id, o.observed_date"
+                        "  ORDER BY o.value ASC"
+                        ")"
+                    )
+
+                # PERCENT_RANK uses a CTE because window functions
+                # can't be directly used in INSERT ... ON CONFLICT
+                cur.execute(f"""
+                    INSERT INTO dri.normalized_scores
+                        (observation_id, indicator_id, region_id,
+                         observed_date, score, z_score, normalization)
+                    SELECT
+                        o.id,
+                        o.indicator_id,
+                        o.region_id,
+                        o.observed_date,
+                        {rank_expr},
+                        {z_expr},
+                        %s
+                    FROM dri.observations o
+                    WHERE o.indicator_id = %s
+                    ON CONFLICT (observation_id, normalization)
+                    DO UPDATE SET
+                        score = EXCLUDED.score,
+                        z_score = EXCLUDED.z_score,
+                        computed_at = NOW()
+                """, (method, ind_id))
+
+            elif method == "minmax":
+                # ── Min-max normalization (original) ──────────────
                 norm_min = min_exp if min_exp is not None else val_min
                 norm_max = max_exp if max_exp is not None else val_max
                 range_val = norm_max - norm_min
@@ -62,47 +123,71 @@ def normalize_all_indicators(method: str = "minmax"):
                 if range_val == 0:
                     continue
 
-                # Compute normalized score for each observation
                 if direction == "negative":
-                    # Invert: higher raw = lower score
                     score_expr = f"1.0 - LEAST(1.0, GREATEST(0.0, (o.value - {norm_min}) / {range_val}))"
                 else:
                     score_expr = f"LEAST(1.0, GREATEST(0.0, (o.value - {norm_min}) / {range_val}))"
 
-                z_expr = f"(o.value - {val_mean}) / NULLIF({val_std}, 0)"
+                cur.execute(f"""
+                    INSERT INTO dri.normalized_scores
+                        (observation_id, indicator_id, region_id,
+                         observed_date, score, z_score, normalization)
+                    SELECT
+                        o.id,
+                        o.indicator_id,
+                        o.region_id,
+                        o.observed_date,
+                        {score_expr},
+                        {z_expr},
+                        %s
+                    FROM dri.observations o
+                    WHERE o.indicator_id = %s
+                    ON CONFLICT (observation_id, normalization)
+                    DO UPDATE SET
+                        score = EXCLUDED.score,
+                        z_score = EXCLUDED.z_score,
+                        computed_at = NOW()
+                """, (method, ind_id))
 
             elif method == "zscore":
+                # ── Z-score normalization ─────────────────────────
                 if val_std is None or val_std == 0:
                     continue
                 score_expr = f"LEAST(1.0, GREATEST(0.0, 0.5 + 0.5 * (o.value - {val_mean}) / {val_std}))"
                 if direction == "negative":
                     score_expr = f"1.0 - ({score_expr})"
-                z_expr = f"(o.value - {val_mean}) / {val_std}"
 
-            # Upsert normalized scores
-            cur.execute(f"""
-                INSERT INTO dri.normalized_scores
-                    (observation_id, indicator_id, region_id, observed_date, score, z_score, normalization)
-                SELECT
-                    o.id,
-                    o.indicator_id,
-                    o.region_id,
-                    o.observed_date,
-                    {score_expr},
-                    {z_expr},
-                    %s
-                FROM dri.observations o
-                WHERE o.indicator_id = %s
-                ON CONFLICT (observation_id, normalization)
-                DO UPDATE SET
-                    score = EXCLUDED.score,
-                    z_score = EXCLUDED.z_score,
-                    computed_at = NOW()
-            """, (method, ind_id))
+                cur.execute(f"""
+                    INSERT INTO dri.normalized_scores
+                        (observation_id, indicator_id, region_id,
+                         observed_date, score, z_score, normalization)
+                    SELECT
+                        o.id,
+                        o.indicator_id,
+                        o.region_id,
+                        o.observed_date,
+                        {score_expr},
+                        {z_expr},
+                        %s
+                    FROM dri.observations o
+                    WHERE o.indicator_id = %s
+                    ON CONFLICT (observation_id, normalization)
+                    DO UPDATE SET
+                        score = EXCLUDED.score,
+                        z_score = EXCLUDED.z_score,
+                        computed_at = NOW()
+                """, (method, ind_id))
+
+            else:
+                print(f"  ⚠ Unknown method: {method}")
+                continue
 
             rows = cur.rowcount
             total += rows
-            print(f"  ✓ {ind_key}: {rows} scores (dir={direction}, range={val_min:.2f}–{val_max:.2f})")
+            dir_label = f"dir={direction}" if direction != "positive" else ""
+            print(f"  ✓ {ind_key}: {rows} scores "
+                  f"({method}, range={val_min:.2f}–{val_max:.2f}"
+                  f"{', ' + dir_label if dir_label else ''})")
 
         conn.commit()
         cur.close()
@@ -110,13 +195,18 @@ def normalize_all_indicators(method: str = "minmax"):
     print(f"\n  Total: {total} normalized scores computed")
 
 
-def compute_layer_indices(method: str = "equal_weight_mean"):
+def compute_layer_indices(method: str = "equal_weight_mean",
+                          normalization: str = "minmax"):
     """
     Aggregate normalized indicator scores into layer-level composite indices.
     One score per layer per region per time period.
+
+    Args:
+        method: aggregation method name stored in the table
+        normalization: which normalization to read from ('minmax', 'rank', 'zscore')
     """
     print(f"\n{'='*60}")
-    print(f"Computing layer indices (method: {method})")
+    print(f"Computing layer indices (method: {method}, norm: {normalization})")
     print(f"{'='*60}\n")
 
     with get_connection() as conn:
@@ -138,14 +228,14 @@ def compute_layer_indices(method: str = "equal_weight_mean"):
                 FROM dri.normalized_scores ns
                 JOIN dri.indicators i ON i.id = ns.indicator_id
                 WHERE i.layer = %s
-                  AND ns.normalization = 'minmax'
+                  AND ns.normalization = %s
                 GROUP BY i.layer, ns.region_id, ns.observed_date
                 ON CONFLICT (layer, region_id, observed_date, period_type, method)
                 DO UPDATE SET
                     composite_score = EXCLUDED.composite_score,
                     num_indicators = EXCLUDED.num_indicators,
                     computed_at = NOW()
-            """, (method, layer))
+            """, (method, layer, normalization))
 
             rows = cur.rowcount
             print(f"  ✓ {layer}: {rows} composite scores")
@@ -233,12 +323,22 @@ def compute_overall_resilience(weights: dict = None):
     print(f"  ✓ {inserted} overall resilience scores computed")
 
 
-def run_scoring_pipeline():
-    """Run the full normalization and scoring pipeline."""
-    normalize_all_indicators(method="minmax")
-    compute_layer_indices()
+def run_scoring_pipeline(normalization: str = "rank"):
+    """Run the full normalization and scoring pipeline.
+
+    Args:
+        normalization: 'rank' (default, OECD/JRC standard) or 'minmax' (original)
+    """
+    normalize_all_indicators(method=normalization)
+    compute_layer_indices(normalization=normalization)
     compute_overall_resilience()
 
 
 if __name__ == "__main__":
-    run_scoring_pipeline()
+    import argparse
+    parser = argparse.ArgumentParser(description="DRI/CEI scoring pipeline")
+    parser.add_argument("--method", choices=["rank", "minmax", "zscore"],
+                        default="rank",
+                        help="Normalization method (default: rank)")
+    args = parser.parse_args()
+    run_scoring_pipeline(normalization=args.method)
