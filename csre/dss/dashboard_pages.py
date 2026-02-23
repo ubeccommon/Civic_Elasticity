@@ -183,6 +183,37 @@ def _load_resilience_snapshot(_run_query):
         ORDER BY r.ags_code
     """)
 
+@st.cache_data(ttl=600)
+def _load_proxemic_kappa(_run_query):
+    """Latest κ per Kreis from dri.v_proxemic_kappa_latest."""
+    return _run_query("""
+        SELECT ags_code, kreis_name, land_ags,
+               kappa,
+               kappa_accessibility,
+               kappa_public_space,
+               kappa_density,
+               kappa_mixed_use,
+               calibration_date,
+               model_version
+        FROM dri.v_proxemic_kappa_latest
+        ORDER BY ags_code
+    """)
+
+
+@st.cache_data(ttl=600)
+def _load_proxemic_indicators(_run_query):
+    """Raw proxemic indicator values per Kreis from dri.v_proxemic_indicators."""
+    return _run_query("""
+        SELECT ags_code, kreis_name, land_ags,
+               civic_accessibility_km,
+               public_space_ha_per_1000,
+               mixed_use_index,
+               pop_density_per_km2,
+               latest_obs_date
+        FROM dri.v_proxemic_indicators
+        ORDER BY ags_code
+    """)
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # HELPERS
@@ -1123,7 +1154,659 @@ def render_dss_kreis_drilldown(run_query):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# PAGE 6: DOCUMENTS
+# PAGE 6: PROXEMICS — Spatial Opportunity & κ Diffusion Modifier
+# ═══════════════════════════════════════════════════════════════════════
+
+# Component display config: (db_col, label, colorscale, reverse, help_text)
+_KAPPA_COMPONENTS = [
+    ("kappa_accessibility", "κ — Civic Accessibility",  "RdYlGn", False,
+     "Higher = shorter walking distance to civic venues (community centres, "
+     "libraries, Vereinslokale, markets). Reference: 2 km = κ 1.0. "
+     "Exponential decay beyond reference."),
+    ("kappa_public_space",  "κ — Public Space per Capita", "RdYlGn", False,
+     "Higher = more publicly accessible open space (parks, Marktplätze, "
+     "pedestrian zones) per 1,000 inhabitants. WHO reference: 9 ha/1,000."),
+    ("kappa_density",       "κ — Density Optimality",   "RdYlGn", False,
+     "Tent function peaked at 1,500 pop/km². Both rural isolation "
+     "(co-presence deficit) and extreme urban crowding (behavioral sink) "
+     "suppress civic signal propagation."),
+    ("kappa_mixed_use",     "κ — Land-Use Mixing",      "RdYlGn", False,
+     "Normalised Shannon entropy of OSM land-use classes. "
+     "High = socio-petal mixed-use environment; low = socio-fugal "
+     "homogeneous zoning."),
+]
+
+_RAW_COMPONENTS = [
+    ("civic_accessibility_km",   "Civic Accessibility (km)",      "RdYlGn", True,
+     "Mean network walking distance to nearest civic venue. Lower = better."),
+    ("public_space_ha_per_1000", "Public Space (ha / 1,000 pop)", "Greens",  False,
+     "Open gathering space per 1,000 inhabitants."),
+    ("mixed_use_index",          "Mixed-Use Index (0–1)",          "Viridis",  False,
+     "Shannon entropy of land-use polygon classes, normalised to [0, 1]."),
+    ("pop_density_per_km2",      "Population Density (pop/km²)",   "Blues",  False,
+     "INKAR population density — feeds the optimality tent function."),
+]
+
+_COMP_COLORS = {
+    "kappa_accessibility": "#3D85C6",
+    "kappa_public_space":  "#52B788",
+    "kappa_density":       "#E07A5F",
+    "kappa_mixed_use":     "#8E44AD",
+    "kappa":               "#1B4332",
+}
+
+
+def _proxemic_not_ready():
+    """Shared empty-state block for when OSM ingestion hasn't run yet."""
+    st.info(
+        "Proxemic indicators not yet ingested. Run Phase 5:\n\n"
+        "```bash\n"
+        "# Apply schema migration (one-time)\n"
+        "psql -d democratic_resilience -f sql/006_proxemics_fix.sql\n\n"
+        "# Single Kreis smoke test\n"
+        "python -m csre.ingestion.osm_proxemics --ags 05315 --dry-run\n\n"
+        "# Full ingest (use a local Overpass mirror)\n"
+        "python -m csre.ingestion.osm_proxemics --pause 15\n"
+        "```\n\n"
+        "Once data is present, run the κ computation:\n\n"
+        "```bash\n"
+        "python csre/dss/models/proxemic_diffusion.py --recompute\n"
+        "```"
+    )
+
+
+def render_dss_proxemics(run_query):
+    """
+    Page 6 — Proxemics: spatial opportunity indicators and the κ diffusion modifier.
+
+    Three tabs:
+      1. κ Map          — per-Kreis proxemic conductivity choropleth + rankings
+      2. Component Analysis — four κ components + raw indicators + correlations
+      3. D_eff vs D     — theoretical and synthetic comparison of homogeneous
+                          vs proxemic-weighted diffusion
+    """
+    st.markdown("# 🏙️ Proxemics — Spatial Opportunity & Diffusion Modifier")
+    st.markdown(
+        "Hall's (1963) proxemics holds that civic interaction depends on physical "
+        "co-presence opportunity — the spatial arrangement of gathering venues, "
+        "open public space, and mixed land-use that enables accidental encounters. "
+        "This page maps three OSM-derived spatial indicators across German Kreise "
+        "and shows how they modify the diffusion coefficient **D** in the bistable "
+        "reaction-diffusion model."
+    )
+
+    with st.expander("📖 Theoretical background"):
+        st.markdown("""
+        **Why proxemics?**
+        Hall identified four distance zones (intimate, personal, social, public)
+        governing interaction quality. At the district level the key insight is that
+        **socio-petal spaces** — environments that naturally draw people together
+        (Marktplätze, mixed-use streets, parks, community halls) — create the
+        substrate for civic bridging interactions. **Socio-fugal spaces** (car-dependent
+        mono-use suburbs, isolated rural settlements) suppress them.
+
+        **The κ modifier: D_eff(i) = D_base × κ(i)**
+        In the bistable reaction-diffusion model, D controls how strongly civic
+        dynamics spread between neighbouring Kreise. A Kreis with high civic
+        venue density, generous public open space, and a diverse land-use mix
+        produces and receives civic signals more readily → higher κ → higher
+        effective diffusivity. Rural-isolated or mono-use Kreise have κ < 1,
+        suppressing their contribution to regional diffusion.
+
+        **Behavioral sink** (Calhoun, 1962 via Hall): extreme density without
+        adequate gathering space produces social pathology. The density optimality
+        component uses a tent function peaked at ~1,500 pop/km² to capture this
+        non-linear relationship.
+
+        **Formulation:** κ(i) is the weighted geometric mean of four components,
+        constrained to [0.2, 1.5]:
+
+        `κ = access^0.35 × space^0.25 × density^0.25 × mix^0.15`
+
+        All components computed from OpenStreetMap via Overpass API (ODbL 1.0).
+        """)
+
+    tab1, tab2, tab3 = st.tabs(
+        ["🗺️ κ Map", "🔬 Component Analysis", "⚡ D_eff vs D Comparison"]
+    )
+
+    # ── shared data ───────────────────────────────────────────────────
+    df_kappa = _load_proxemic_kappa(run_query)
+    df_raw   = _load_proxemic_indicators(run_query)
+    geojson  = _load_kreis_geojson(run_query)
+    gp       = _get_calibrated_params(run_query)
+
+    # ═══════════════════════════════════════════════════════════════
+    # TAB 1: κ MAP
+    # ═══════════════════════════════════════════════════════════════
+    with tab1:
+        if df_kappa.empty:
+            _proxemic_not_ready()
+        else:
+            # ── Summary metrics ────────────────────────────────────
+            st.subheader("📊 κ Distribution")
+
+            k = df_kappa["kappa"].dropna()
+            n_enhanced   = int((k > 1.1).sum())
+            n_suppressed = int((k < 0.8).sum())
+            n_neutral    = len(k) - n_enhanced - n_suppressed
+
+            c1, c2, c3, c4, c5 = st.columns(5)
+            c1.metric("Kreise with κ data", len(k))
+            c2.metric("Mean κ", f"{k.mean():.3f}",
+                      help="Near 1.0 = calibrated baseline")
+            c3.metric("Enhanced (κ > 1.1)",   f"{n_enhanced}",
+                      delta=f"{n_enhanced/len(k):.0%}",
+                      delta_color="normal")
+            c4.metric("Suppressed (κ < 0.8)", f"{n_suppressed}",
+                      delta=f"{n_suppressed/len(k):.0%}",
+                      delta_color="inverse")
+            c5.metric("Std κ", f"{k.std():.3f}")
+
+            # ── κ choropleth ───────────────────────────────────────
+            st.divider()
+            st.subheader("Proxemic Conductivity κ(i) — Germany")
+            st.caption(
+                "Green Kreise have strong spatial co-presence opportunity "
+                "(κ > 1 → civic signals propagate more readily). "
+                "Red Kreise are spatially isolated or mono-use "
+                "(κ < 1 → diffusion suppressed)."
+            )
+            fig_kappa = _make_choropleth(
+                geojson, df_kappa, "kappa",
+                "Proxemic Conductivity κ(i)",
+                colorscale="RdYlGn",
+                zmin=0.5, zmax=1.4,
+                value_label="κ",
+                height=540,
+            )
+            st.plotly_chart(fig_kappa, use_container_width=True)
+
+            # ── Distribution histogram ─────────────────────────────
+            st.divider()
+            st.subheader("κ Distribution")
+            fig_hist = go.Figure()
+            fig_hist.add_trace(go.Histogram(
+                x=df_kappa["kappa"].dropna(),
+                nbinsx=40,
+                marker_color="#52B788",
+                opacity=0.75,
+                name="κ",
+            ))
+            fig_hist.add_vline(x=1.0, line_dash="dash", line_color="#333",
+                               annotation_text="κ = 1 (baseline)",
+                               annotation_position="top right")
+            fig_hist.add_vline(x=k.mean(), line_dash="dot", line_color="#1B4332",
+                               annotation_text=f"mean = {k.mean():.3f}",
+                               annotation_position="top left")
+            fig_hist.update_layout(
+                xaxis_title="κ (proxemic conductivity modifier)",
+                yaxis_title="Number of Kreise",
+                template="plotly_white",
+                height=320,
+                showlegend=False,
+            )
+            st.plotly_chart(fig_hist, use_container_width=True)
+
+            # East / West decomposition
+            if "land_ags" in df_kappa.columns:
+                df_kappa["region_group"] = df_kappa["land_ags"].apply(
+                    lambda x: "East" if str(x) in EAST_AGS else "West"
+                )
+                ew_k = df_kappa.groupby("region_group")["kappa"].describe()
+                st.caption(
+                    f"**East** — mean κ = {ew_k.loc['East', 'mean']:.3f}, "
+                    f"n = {int(ew_k.loc['East', 'count'])}"
+                    f"  ·  "
+                    f"**West** — mean κ = {ew_k.loc['West', 'mean']:.3f}, "
+                    f"n = {int(ew_k.loc['West', 'count'])}"
+                    if "East" in ew_k.index and "West" in ew_k.index else ""
+                )
+
+            # ── Top / bottom rankings ─────────────────────────────
+            st.divider()
+            t_col, b_col = st.columns(2)
+            with t_col:
+                st.markdown("**Most Enhanced — highest κ**")
+                top = df_kappa.nlargest(12, "kappa")[
+                    ["ags_code", "kreis_name", "kappa",
+                     "kappa_accessibility", "kappa_public_space",
+                     "kappa_density", "kappa_mixed_use"]
+                ].copy()
+                top.columns = ["AGS", "Kreis", "κ",
+                                "Access", "Space", "Density", "Mix"]
+                st.dataframe(
+                    top.style.format({c: "{:.3f}" for c in
+                                      ["κ", "Access", "Space", "Density", "Mix"]}),
+                    use_container_width=True, hide_index=True,
+                )
+            with b_col:
+                st.markdown("**Most Suppressed — lowest κ**")
+                bot = df_kappa.nsmallest(12, "kappa")[
+                    ["ags_code", "kreis_name", "kappa",
+                     "kappa_accessibility", "kappa_public_space",
+                     "kappa_density", "kappa_mixed_use"]
+                ].copy()
+                bot.columns = ["AGS", "Kreis", "κ",
+                                "Access", "Space", "Density", "Mix"]
+                st.dataframe(
+                    bot.style.format({c: "{:.3f}" for c in
+                                      ["κ", "Access", "Space", "Density", "Mix"]}),
+                    use_container_width=True, hide_index=True,
+                )
+
+    # ═══════════════════════════════════════════════════════════════
+    # TAB 2: COMPONENT ANALYSIS
+    # ═══════════════════════════════════════════════════════════════
+    with tab2:
+        if df_kappa.empty and df_raw.empty:
+            _proxemic_not_ready()
+        else:
+            # ── κ component choropleths ────────────────────────────
+            st.subheader("Four κ Components")
+            st.caption(
+                "Each component shows its contribution to the overall κ modifier. "
+                "Click a map title for the component description."
+            )
+
+            comp_cols = st.columns(2)
+            for idx, (col, label, cs, rev, help_txt) in enumerate(_KAPPA_COMPONENTS):
+                if df_kappa.empty or col not in df_kappa.columns:
+                    continue
+                with comp_cols[idx % 2]:
+                    with st.expander(label, expanded=True):
+                        fig_c = _make_choropleth(
+                            geojson,
+                            df_kappa[["ags_code", "kreis_name", col]].rename(
+                                columns={"kreis_name": "region_name"}
+                            ),
+                            col, label,
+                            colorscale=cs, reverse_scale=rev,
+                            zmin=0.5, zmax=1.3,
+                            value_label="κ component",
+                            height=380,
+                        )
+                        st.plotly_chart(fig_c, use_container_width=True)
+                        st.caption(help_txt)
+
+            # ── Raw OSM indicator maps ─────────────────────────────
+            if not df_raw.empty:
+                st.divider()
+                st.subheader("Raw OSM Indicators")
+                raw_cols = st.columns(2)
+                for idx, (col, label, cs, rev, help_txt) in enumerate(_RAW_COMPONENTS):
+                    if col not in df_raw.columns:
+                        continue
+                    df_plot = df_raw[["ags_code", "kreis_name", col]].dropna(
+                        subset=[col]
+                    ).rename(columns={"kreis_name": "region_name"})
+                    if df_plot.empty:
+                        continue
+                    with raw_cols[idx % 2]:
+                        with st.expander(label, expanded=True):
+                            fig_r = _make_choropleth(
+                                geojson, df_plot, col, label,
+                                colorscale=cs, reverse_scale=rev,
+                                value_label=label, height=380,
+                            )
+                            st.plotly_chart(fig_r, use_container_width=True)
+                            st.caption(help_txt)
+
+            # ── Correlation matrix ─────────────────────────────────
+            st.divider()
+            st.subheader("Component Correlation Matrix")
+            st.caption(
+                "Low correlations between components confirm that each "
+                "captures a distinct spatial facet — supporting the "
+                "formative-construct interpretation of the Bridging Capital dimension."
+            )
+
+            corr_cols = [c for c, *_ in _KAPPA_COMPONENTS
+                         if not df_kappa.empty and c in df_kappa.columns]
+            if len(corr_cols) >= 2:
+                corr_df = df_kappa[corr_cols].dropna()
+                if len(corr_df) > 5:
+                    corr_mat = corr_df.corr()
+                    short_labels = ["Access", "Space", "Density", "Mix"][:len(corr_cols)]
+                    fig_corr = go.Figure(go.Heatmap(
+                        z=corr_mat.values,
+                        x=short_labels, y=short_labels,
+                        colorscale="RdYlGn",
+                        zmid=0, zmin=-1, zmax=1,
+                        text=np.round(corr_mat.values, 2),
+                        texttemplate="%{text}",
+                        colorbar=dict(title="r", thickness=12),
+                        hovertemplate="%{x} × %{y}: %{z:.3f}<extra></extra>",
+                    ))
+                    fig_corr.update_layout(
+                        height=350,
+                        template="plotly_white",
+                        margin=dict(l=60, r=20, t=20, b=60),
+                    )
+                    st.plotly_chart(fig_corr, use_container_width=True)
+
+            # ── κ vs CEI scatter ───────────────────────────────────
+            df_snap = _load_resilience_snapshot(run_query)
+            if not df_kappa.empty and not df_snap.empty:
+                merged = df_kappa.merge(
+                    df_snap[["ags_code", "dri_score", "cei_score"]],
+                    on="ags_code", how="inner"
+                )
+                if not merged.empty and "cei_score" in merged.columns:
+                    has_cei = merged["cei_score"].notna().sum() > 10
+                    has_dri = merged["dri_score"].notna().sum() > 10
+                    if has_cei or has_dri:
+                        st.divider()
+                        st.subheader("κ vs Resilience Index")
+                        score_col = "cei_score" if has_cei else "dri_score"
+                        score_label = "CEI Score" if has_cei else "DRI Score"
+
+                        fig_sc = go.Figure()
+                        fig_sc.add_trace(go.Scatter(
+                            x=merged["kappa"],
+                            y=merged[score_col],
+                            mode="markers",
+                            marker=dict(
+                                size=6,
+                                color=merged["kappa"],
+                                colorscale="RdYlGn",
+                                showscale=True,
+                                colorbar=dict(title="κ", thickness=12),
+                                opacity=0.65,
+                            ),
+                            text=merged.get("kreis_name", merged["ags_code"]),
+                            hovertemplate=(
+                                "<b>%{text}</b><br>"
+                                "κ = %{x:.3f}<br>"
+                                f"{score_label} = " + "%{y:.3f}"
+                                "<extra></extra>"
+                            ),
+                        ))
+                        # Trend line
+                        valid = merged[["kappa", score_col]].dropna()
+                        if len(valid) > 5:
+                            z = np.polyfit(valid["kappa"], valid[score_col], 1)
+                            x_range = np.linspace(valid["kappa"].min(),
+                                                   valid["kappa"].max(), 50)
+                            fig_sc.add_trace(go.Scatter(
+                                x=x_range, y=np.polyval(z, x_range),
+                                mode="lines",
+                                line=dict(color="#333", width=2, dash="dash"),
+                                name="OLS trend",
+                                showlegend=False,
+                            ))
+                            r_val = np.corrcoef(valid["kappa"],
+                                                valid[score_col])[0, 1]
+                            st.caption(f"Pearson r = {r_val:.3f}  "
+                                       f"(κ vs {score_label}, n = {len(valid)})")
+
+                        fig_sc.update_layout(
+                            xaxis_title="κ (proxemic conductivity)",
+                            yaxis_title=score_label,
+                            template="plotly_white", height=400,
+                            showlegend=False,
+                        )
+                        st.plotly_chart(fig_sc, use_container_width=True)
+
+    # ═══════════════════════════════════════════════════════════════
+    # TAB 3: D_eff vs D COMPARISON
+    # ═══════════════════════════════════════════════════════════════
+    with tab3:
+        st.subheader("⚡ Proxemic D_eff vs Homogeneous D")
+        st.markdown(
+            "The proxemic modifier replaces the scalar diffusion coefficient D with "
+            "a per-Kreis vector **D_eff(i) = D_base × κ(i)**. This tab shows "
+            "the spatial distribution of effective diffusivity and uses a synthetic "
+            "50-node simulation to quantify the model-level difference."
+        )
+
+        D_base = float(gp.get("D", 0.05))
+        theta_crit = float(gp.get("theta_crit", 0.35))
+        theta_r    = float(gp.get("theta_r", 0.05))
+        theta_s    = float(gp.get("theta_s", 0.95))
+        r_rate     = float(gp.get("r", 1.0))
+
+        # ── Effective D choropleth (if κ data present) ─────────────
+        if not df_kappa.empty:
+            df_deff = df_kappa[["ags_code", "kreis_name", "kappa"]].copy()
+            df_deff["D_eff"] = D_base * df_deff["kappa"]
+
+            st.markdown(f"**Calibrated D_base = {D_base:.4f}**")
+
+            d_col, k_col = st.columns(2)
+            with d_col:
+                fig_deff = _make_choropleth(
+                    geojson, df_deff, "D_eff",
+                    "Effective Diffusivity D_eff(i) = D_base × κ(i)",
+                    colorscale="Blues",
+                    value_label="D_eff",
+                    height=420,
+                )
+                st.plotly_chart(fig_deff, use_container_width=True)
+            with k_col:
+                d = df_deff["D_eff"].dropna()
+                fig_deff_hist = go.Figure()
+                fig_deff_hist.add_trace(go.Histogram(
+                    x=d, nbinsx=35,
+                    marker_color="#3D85C6", opacity=0.75,
+                ))
+                fig_deff_hist.add_vline(
+                    x=D_base, line_dash="dash", line_color="#E63946",
+                    annotation_text=f"D_base = {D_base:.4f}",
+                    annotation_position="top right",
+                )
+                fig_deff_hist.update_layout(
+                    xaxis_title="D_eff(i)",
+                    yaxis_title="Kreise",
+                    template="plotly_white", height=320,
+                    showlegend=False,
+                )
+                st.plotly_chart(fig_deff_hist, use_container_width=True)
+                st.caption(
+                    f"D_eff range: [{d.min():.4f}, {d.max():.4f}]  ·  "
+                    f"Mean: {d.mean():.4f}  ·  "
+                    f"Enhancement ratio: {d.max()/D_base:.2f}× / "
+                    f"{d.min()/D_base:.2f}×"
+                )
+        else:
+            st.info("No κ data yet — run Phase 5 ingestion to see D_eff map.")
+
+        # ── Synthetic simulation comparison ────────────────────────
+        st.divider()
+        st.subheader("🧪 Synthetic Simulation: Homogeneous D vs Proxemic D_eff")
+        st.caption(
+            "50-node synthetic Kreis graph. Half nodes initialised below θ_crit "
+            "(depletion zone), half above. The proxemic model assigns κ drawn "
+            "from the empirical κ distribution (or uniform [0.6, 1.4] if no data). "
+            "Both models run for 20 time steps."
+        )
+
+        col_params = st.columns(3)
+        with col_params[0]:
+            sim_D = st.slider("D_base", 0.01, 0.20,
+                               float(np.clip(D_base, 0.01, 0.20)),
+                               0.005, format="%.3f",
+                               key="prox_D")
+        with col_params[1]:
+            sim_tc = st.slider("θ_crit", 0.20, 0.55,
+                                float(np.clip(theta_crit, 0.20, 0.55)),
+                                0.01, key="prox_tc")
+        with col_params[2]:
+            sim_steps = st.slider("Time steps", 5, 40, 20, 5,
+                                   key="prox_steps")
+
+        if st.button("▶ Run Synthetic Comparison", type="primary",
+                      key="prox_run"):
+            with st.spinner("Simulating..."):
+                _run_proxemic_simulation(
+                    sim_D, sim_tc, theta_r, theta_s, r_rate,
+                    sim_steps, df_kappa
+                )
+        else:
+            st.info("Adjust parameters above and press **▶ Run Synthetic Comparison**.")
+
+
+def _run_proxemic_simulation(D_base, theta_crit, theta_r, theta_s, r,
+                              n_steps, df_kappa):
+    """
+    Lightweight Euler integration comparing homogeneous D vs proxemic D_eff
+    on a synthetic 50-node ring graph.  No external DSS imports needed.
+    """
+    rng = np.random.RandomState(42)
+    n = 50
+
+    # ── Ring graph Laplacian ──────────────────────────────────────
+    L = np.zeros((n, n))
+    for i in range(n):
+        L[i, i]           =  2
+        L[i, (i + 1) % n] = -1
+        L[i, (i - 1) % n] = -1
+
+    # ── Initial state: half above, half below θ_crit ──────────────
+    theta0 = np.where(
+        np.arange(n) < n // 2,
+        theta_crit - 0.10 + rng.normal(0, 0.03, n),   # below
+        theta_crit + 0.15 + rng.normal(0, 0.03, n),   # above
+    )
+    theta0 = np.clip(theta0, 0.02, 0.98)
+
+    # ── κ vector ──────────────────────────────────────────────────
+    if not df_kappa.empty and "kappa" in df_kappa.columns:
+        k_vals = df_kappa["kappa"].dropna().values
+        kappa = rng.choice(k_vals, size=n, replace=True)
+    else:
+        kappa = rng.uniform(0.6, 1.4, n)
+
+    kappa = np.clip(kappa, 0.2, 1.5)
+
+    # ── Reaction term ─────────────────────────────────────────────
+    def reaction(th):
+        return r * (th - theta_r) * (theta_s - th) * (th - theta_crit)
+
+    # ── Euler integration ─────────────────────────────────────────
+    dt = 0.5
+    theta_hom  = theta0.copy()
+    theta_prox = theta0.copy()
+
+    mean_hom, mean_prox = [theta0.mean()], [theta0.mean()]
+    dep_hom,  dep_prox  = [(theta0 < theta_crit).mean()], \
+                           [(theta0 < theta_crit).mean()]
+
+    for _ in range(n_steps):
+        # Homogeneous
+        dth_hom  = dt * (D_base * (L @ theta_hom)  + reaction(theta_hom))
+        theta_hom  = np.clip(theta_hom  + dth_hom,  0, 1)
+
+        # Proxemic: D_eff(i) = D_base × κ(i)
+        dth_prox = dt * (D_base * kappa * (L @ theta_prox) + reaction(theta_prox))
+        theta_prox = np.clip(theta_prox + dth_prox, 0, 1)
+
+        mean_hom.append(theta_hom.mean())
+        mean_prox.append(theta_prox.mean())
+        dep_hom.append((theta_hom  < theta_crit).mean())
+        dep_prox.append((theta_prox < theta_crit).mean())
+
+    steps = np.arange(n_steps + 1)
+
+    # ── Plot 1: mean θ trajectories ───────────────────────────────
+    fig1 = go.Figure()
+    fig1.add_trace(go.Scatter(
+        x=steps, y=mean_hom,
+        name="Homogeneous D",
+        line=dict(color="#6C757D", width=3),
+    ))
+    fig1.add_trace(go.Scatter(
+        x=steps, y=mean_prox,
+        name="Proxemic D_eff",
+        line=dict(color="#52B788", width=3, dash="dash"),
+    ))
+    fig1.add_hline(y=theta_crit, line_dash="dot", line_color="#E63946",
+                   annotation_text=f"θ_crit = {theta_crit:.3f}")
+    fig1.update_layout(
+        title="System-Wide Mean θ: Homogeneous vs Proxemic",
+        xaxis_title="Time Step", yaxis_title="Mean θ",
+        yaxis=dict(range=[0, 1.05]),
+        template="plotly_white", height=380,
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.02, xanchor="center", x=0.5),
+    )
+    st.plotly_chart(fig1, use_container_width=True)
+
+    # ── Plot 2: depleted fraction ─────────────────────────────────
+    fig2 = go.Figure()
+    fig2.add_trace(go.Scatter(
+        x=steps, y=np.array(dep_hom) * 100,
+        name="Homogeneous D",
+        line=dict(color="#6C757D", width=3),
+    ))
+    fig2.add_trace(go.Scatter(
+        x=steps, y=np.array(dep_prox) * 100,
+        name="Proxemic D_eff",
+        line=dict(color="#52B788", width=3, dash="dash"),
+    ))
+    fig2.update_layout(
+        title="% Nodes Below θ_crit",
+        xaxis_title="Time Step", yaxis_title="% Depleted",
+        yaxis=dict(range=[0, 100]),
+        template="plotly_white", height=320,
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.02, xanchor="center", x=0.5),
+    )
+    st.plotly_chart(fig2, use_container_width=True)
+
+    # ── Plot 3: final θ distribution (violin) ─────────────────────
+    fig3 = go.Figure()
+    fig3.add_trace(go.Violin(
+        y=theta_hom, name="Homogeneous D",
+        box_visible=True, meanline_visible=True,
+        fillcolor="rgba(108,117,125,0.3)",
+        line_color="#6C757D",
+        points="outliers",
+    ))
+    fig3.add_trace(go.Violin(
+        y=theta_prox, name="Proxemic D_eff",
+        box_visible=True, meanline_visible=True,
+        fillcolor="rgba(82,183,136,0.3)",
+        line_color="#52B788",
+        points="outliers",
+    ))
+    fig3.add_hline(y=theta_crit, line_dash="dot", line_color="#E63946")
+    fig3.update_layout(
+        title="Final θ Distribution at Last Step",
+        yaxis_title="θ", yaxis=dict(range=[0, 1.05]),
+        template="plotly_white", height=360,
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.02, xanchor="center", x=0.5),
+        violingap=0.3, violinmode="group",
+    )
+    st.plotly_chart(fig3, use_container_width=True)
+
+    # ── Summary delta metrics ──────────────────────────────────────
+    delta_mean = mean_prox[-1] - mean_hom[-1]
+    delta_dep  = dep_prox[-1]  - dep_hom[-1]
+    kappa_range = f"[{kappa.min():.2f}, {kappa.max():.2f}]"
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Δ Mean θ (proxemic − hom.)",
+              f"{delta_mean:+.4f}",
+              delta_color="normal")
+    c2.metric("Δ Depleted fraction",
+              f"{delta_dep:+.1%}",
+              delta_color="inverse")
+    c3.metric("κ range (synthetic)",  kappa_range)
+    c4.metric("Mean κ", f"{kappa.mean():.3f}")
+
+    st.caption(
+        "The proxemic model redistributes diffusive coupling: "
+        "high-κ Kreise transmit recovery signals more strongly to neighbours, "
+        "while low-κ Kreise remain more isolated from regional dynamics. "
+        "A positive Δ mean θ indicates that spatial heterogeneity in "
+        "civic opportunity accelerates system-wide recovery."
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# PAGE 7: DOCUMENTS
 # ═══════════════════════════════════════════════════════════════════════
 
 # Document registry — path relative to project root, with metadata.
