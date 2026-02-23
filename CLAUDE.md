@@ -1,0 +1,100 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+**Democratic Resilience Index (DRI)** with **CSRE (Civic Society Resilience and Elasticity)** extension. A sub-national indicator database and decision support system monitoring democratic health at the Kreis (NUTS-3 district) level across ~400 German Kreise.
+
+Built on the **Aquifer Model** — three temporal layers (surface/percolation/deep) plus a fourth **elasticity** layer added by CSRE measuring civil society's regeneration capacity (the Civic Elasticity Index).
+
+## Common Commands
+
+```bash
+# Database setup
+python setup_db.py
+
+# Full DRI ingestion + scoring pipeline
+python run_all.py
+
+# CSRE pipeline (all 5 phases)
+python -m csre.run_csre
+
+# CSRE individual phases
+python -m csre.run_csre --migrate          # Schema migration only
+python -m csre.run_csre --phase1           # Derive INKAR proxies
+python -m csre.run_csre --phase2           # Bundeswahlleiter turnout
+python -m csre.run_csre --score            # Normalize + compute CEI
+python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom CEI weights
+
+# DSS calibration + forecast
+python -m csre.dss.run_dss
+
+# DSS synthetic demo (no DB required)
+python -m csre.dss.demo
+
+# Dashboard
+streamlit run dashboard.py
+
+# Diagnostics
+python -m csre.validate_cei
+python -m csre.diagnose_cei_dimensions
+```
+
+## Architecture
+
+### Three-Tier Pipeline
+
+1. **Ingestion** (`ingestion/` for DRI, `csre/ingestion/` for CSRE) — fetches data from external APIs (GENESIS, ACLED, Eurostat, INKAR, Overpass) and upserts into PostgreSQL
+2. **Scoring** (`models/scoring.py` for DRI, `csre/models/scoring_cei.py` for CEI) — normalizes indicators to [0,1] and computes composite indices
+3. **Dashboard** (`dashboard.py` + `csre/dashboard_pages.py` + `csre/dss/dashboard_pages.py`) — Streamlit app with choropleth maps, time series, and DSS forecasts
+
+### Database Schema (PostgreSQL + PostGIS)
+
+All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–006):
+- **Core** (001): `regions`, `data_sources`, `indicators`, `observations`, `normalized_scores`, `layer_indices`
+- **Spatial views** (002–003): PostGIS geometry aggregation, materialized views (`mv_kreis_latest`, `mv_east_west`)
+- **CSRE** (004): `civic_elasticity_index`, `elasticity_dimension_map`, adds `'elasticity'` layer
+- **DSS** (005): `dss_model_params`, `dss_scenarios`, `dss_forecast_runs`, `dss_forecasts`
+- **Proxemics** (006): `proxemic_indicators`, `proxemic_diffusion_params`
+
+### CSRE Five Phases
+
+| Phase | Module | What it does |
+|-------|--------|-------------|
+| 1 | `csre/ingestion/phase1_proxies.py` | Maps 8 INKAR indicators to elasticity proxies (no new sources) |
+| 2 | `csre/ingestion/bundeswahlleiter_kreis.py` | Kreis-level BTW turnout (fallback to local CSVs in `data/turnout/`) |
+| 3 | `csre/ingestion/vereinsregister.py` | Association registrations/dissolutions |
+| 4 | `csre/ingestion/freiwilligensurvey.py`, `buergerbegehren.py`, `local_media.py` | Volunteering, citizens' initiatives, media density |
+| 5 | `csre/ingestion/osm_proxemics.py` | OSM/Overpass civic venue accessibility (~4.5h full run; use local Overpass mirror for bulk) |
+
+### Decision Support System (DSS)
+
+Located in `csre/dss/`. Primary model is **BistableReactionDiffusion** (`models/bistable_rd.py`) — solves a PDE on the Kreis adjacency graph:
+```
+∂θ/∂t = D·L·θ + f(θ; α, θ_r, θ_s) - S(t)
+```
+where θ is civic saturation [0,1], L is the graph Laplacian from PostGIS adjacency, and S(t) is scenario shocks. The **ProxemicBistableRD** wrapper (`models/proxemic_diffusion.py`) adds per-Kreis diffusivity modifiers based on Hall's proxemics theory.
+
+Alternative models: SIRCivic (compartmental), Zener (elasticity tensor). All implement the abstract `BaseModel` in `csre/dss/base.py`.
+
+### CEI Formula
+
+```
+CEI = w₁ × mean(assoc_regen) + w₂ × mean(bridging_capital) + w₃ × mean(norm_renego)
+```
+
+Three dimensions mapped via `dri.elasticity_dimension_map`:
+- **Associational Regeneration**: unemployment (inv), GDP/capita, population density
+- **Bridging Capital**: SGB II welfare (inv), child poverty (inv), net migration
+- **Normative Renegotiation**: broadband, physician density, voter turnout
+
+## Key Patterns
+
+- **Database access**: Always use `utils.db.get_connection()` / `get_cursor()` context managers. Bulk inserts via `psycopg2.extras.execute_values()` with `page_size=5000`. Use `%s` placeholders (psycopg2), not `?`.
+- **Upsert pattern**: `utils.db.upsert_observations()` for idempotent data loading
+- **Indicator registration**: `utils.db.get_or_create_indicator()` — idempotent, looks up by `indicator_key`
+- **Configuration**: `.env` for secrets (DB creds, API keys), `config/settings.py` for constants and `INDICATOR_REGISTRY`
+- **Streamlit caching**: Use `@st.cache_data(ttl=300)` for database queries in dashboard pages
+- **Graceful degradation**: Dashboard and `run_all.py` wrap optional modules in try/except so partial failures don't block the rest
+- **Phase 5 rate limiting**: 10-second pause between Overpass API requests per Kreis
