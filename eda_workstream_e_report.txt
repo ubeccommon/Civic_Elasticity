@@ -1,0 +1,274 @@
+============================================================
+  CSRE EDA Workstream E — Configurational Analysis (fsQCA)
+  2026-02-25 11:52:59
+============================================================
+
+  Loading data...
+  N = 400 Kreise (complete cases)
+  East: 75  West: 325
+
+  Calibrating conditions to fuzzy membership...
+
+============================================================
+  1. FUZZY CALIBRATION — CONDITION AND OUTCOME SCORES
+============================================================
+
+  Direct calibration method (Ragin 2008).
+  Three anchors: 20th pct → 0.05 membership (fully out)
+                 50th pct → 0.50 membership (crossover)
+                 80th pct → 0.95 membership (fully in)
+  Logistic transformation interpolates between anchors.
+    
+  N = 400 Kreise (complete cases)
+
+  Condition              Raw mean   Raw std  Fuzz mean  Fuzz std   > 0.5 (%)
+  ────────────────────  ─────────  ────────  ─────────  ────────  ──────────
+  CEI                      0.4867    0.0792     0.5237    0.3795        50.0%
+  AR                       0.4955    0.1525     0.5030    0.3791        50.0%
+  BC                       0.5011    0.1096     0.4973    0.3744        50.0%
+  NR                       0.4634    0.1466     0.5126    0.3690        50.0%
+  STRUCT                   0.5001    0.1425     0.4930    0.3810        50.0%
+  EAST                     0.1875    0.3908     0.1875    0.3908        18.8%
+  TURNOUT                 74.6424    2.7444     0.4880    0.3619        48.6%
+
+  Outcome: BUFFER (consistent buffer across crises, from WS-B θ trajectory)
+  Operationalised as: CEI score > median (0.481) — used when WS-B data
+  not directly joinable; cross-validated against turnout in Section 5.
+
+============================================================
+  2. NECESSITY ANALYSIS
+============================================================
+
+  For each condition: is it necessary for the outcome?
+  Consistency >= 0.90 → necessary condition (single-condition test).
+  Consistency >= 0.75 → relevant (warrants theoretical attention).
+  Outcome: high_cei
+    
+  Condition             Form       Consistency   Coverage  Flag
+  ────────────────────  ────────  ────────────  ─────────  ───────────────
+  EAST                  absent          0.8993     0.5796  ~ relevant
+  NR                    present         0.7687     0.7853  ~ relevant
+  STRUCT                present         0.7611     0.8084  ~ relevant
+  AR                    present         0.7356     0.7659  
+  BC                    present         0.6892     0.7257  
+  BC                    absent          0.4611     0.4804  
+  AR                    absent          0.4138     0.4360  
+  NR                    absent          0.3968     0.4264  
+  STRUCT                absent          0.3968     0.4099  
+  EAST                  present         0.1007     0.2813  
+
+============================================================
+  3. TRUTH TABLE CONSTRUCTION
+============================================================
+
+  Crisp-set truth table from fuzzy scores (crossover = 0.5).
+  Each row = one causal configuration of 5 conditions.
+  Min N per row = 3 (rows with fewer cases = logical remainders).
+  Outcome consistency >= 0.80 → row classified as sufficient.
+  Outcome: high_cei
+    
+  Total configurations: 2^5 = 32
+  Observed (N >= 1): 28
+  Logical remainders (N < 3): 8
+  Sufficient (cons >= 0.80, N >= 3): 5
+  Limited diversity: 4 unobserved configurations
+
+  Truth table (top 20 rows by N):
+   Config     AR     BC     NR  STRUCT   EAST      N  N(out)    Cons   Suff
+  ─────────────────────────────────────────────────────────────────────────
+       26      1     1     0     1     0     48      33   0.688       
+        0      0     0     0     0     0     40       0   0.000       
+       30      1     1     1     1     0     40      40   1.000      ✓
+       14      0     1     1     1     0     34      34   1.000      ✓
+       20      1     0     1     0     0     32      26   0.812      ✓
+       16      1     0     0     0     0     27       5   0.185       
+       22      1     0     1     1     0     24      23   0.958      ✓
+       13      0     1     1     0     1     22       8   0.364       
+        4      0     0     1     0     0     16       0   0.000       
+       18      1     0     0     1     0     15       3   0.200       
+        1      0     0     0     0     1     14       0   0.000       
+        9      0     1     0     0     1     13       1   0.077       
+       10      0     1     0     1     0     12       4   0.333       
+        5      0     0     1     0     1     11       2   0.182       
+        8      0     1     0     0     0     11       1   0.091       
+        6      0     0     1     1     0     10       7   0.700       
+        2      0     0     0     1     0      6       0   0.000       
+       11      0     1     0     1     1      6       1   0.167       
+       28      1     1     1     0     0      4       4   1.000      ✓
+       24      1     1     0     0     0      4       0   0.000       
+
+============================================================
+  4. SUFFICIENCY ANALYSIS — BOOLEAN MINIMISATION
+============================================================
+
+  Parsimonious solution via Quine-McCluskey minimisation.
+  Sufficient rows are logically absorbed where two rows differ
+  on exactly one condition (Boolean algebra).
+
+  Solution coverage = proportion of outcome cases covered.
+  Solution consistency = how reliably the solution predicts outcome.
+  Target: consistency >= 0.75 and coverage >= 0.60.
+    
+  Parsimonious solution (1 term(s)):
+  Solution consistency: 0.8510
+  Solution coverage:    0.6784
+
+  T1: NR * ~EAST
+       cons=0.8510  cov=0.6784
+
+============================================================
+  5. ROBUSTNESS CHECKS
+============================================================
+
+  Three checks:
+  (a) Alternate outcome: TURNOUT_HIGH (above-median 2021 BTW turnout)
+      Tests whether solution holds with independent outcome measure.
+  (b) East/West subset analysis: does the solution hold within each region?
+  (c) Consistency sensitivity: re-run at threshold 0.75 and 0.85.
+    
+  (a) Alternate outcome: BTW 2021 turnout
+     No sufficient configurations at threshold=0.80
+
+  (b) East / West subset analysis:
+     East (N=75): no sufficient configurations
+     West (N=325): 1 terms  cons=0.8510  cov=0.7543
+       NR
+
+  (c) Consistency threshold sensitivity:
+   Threshold   N sufficient rows   N terms   Solution cons   Solution cov
+  ──────────  ──────────────────  ────────  ──────────────  ─────────────
+        0.75                   5         1          0.8510         0.6784
+        0.80                   5         1          0.8510         0.6784
+        0.85                   4         1          0.8510         0.6784
+
+============================================================
+  6. CONFIGURATION TYPOLOGY AND CASE EXEMPLARS
+============================================================
+
+  Map each Kreis to its truth-table configuration type.
+  Identify the most prototypical case for each sufficient configuration
+  (highest membership in the term's intersection = ideal type case).
+  These are Phase 3 qualitative investigation candidates.
+    
+  Sufficient configurations with ideal-type cases:
+
+  T1: NR * ~EAST
+  AGS     Kreis                                Region   Term memb
+  09361   Amberg                                 West      0.9990
+  09262   Passau, Stadt                          West      0.9990
+  09763   Kempten (Allgäu)                       West      0.9990
+  09565   Schwabach                              West      0.9988
+  09263   Straubing                              West      0.9987
+
+  Term     N covered (mem>0.5)    % East   Mean CEI
+  ──────  ────────────────────  ────────  ─────────
+  T1                       162       0.0%     0.5440
+
+============================================================
+  7. HYPOTHESES FOR PHASE 3 — GENERATED FROM QCA
+============================================================
+
+  QCA is a hypothesis-generating device for mixed-methods research.
+  The solution terms become causal propositions for Phase 3
+  process-tracing and comparative case studies.
+    
+  No single necessary conditions found (consistency < 0.90 for all).
+  This supports INUS causation: conditions are individually insufficient
+  and non-necessary, but jointly sufficient in combinations.
+
+  Sufficient configurations → causal hypotheses:
+
+  H-S1: When NR present AND EAST absent,
+         civic elasticity will be consistently high.
+         [NR * ~EAST]
+         Phase 3 test: select two Kreise matching this config;
+         process-trace how the mechanism operates qualitatively.
+
+  Cross-cutting hypotheses from EDA Workstreams A-E:
+
+  H1 (Aquifer): Civic elasticity buffers structural vulnerability —
+    Kreise with high CEI but low structural layer show slower decline
+    than structural scores alone would predict. (Workstream C typology)
+
+  H2 (Ceiling): Civic surge creates reversion-to-mean dynamics —
+    High-CEI Kreise that gain most in crisis elections are most likely
+    to lose in subsequent elections. Elasticity is bounded. (WS-D)
+
+  H3 (East divergence): Eastern Kreise show 45% higher CEI volatility
+    (WS-B) and lower structural foundations; civic elasticity is a
+    compensatory mechanism in post-transition contexts. Process-trace
+    Rostock and Weimar as East cases with above-median recovery.
+
+  H4 (Spatial diffusion): Civic capacity diffuses across Kreis
+    boundaries (Moran's I > 0, WS-A). Test: do civic compensator
+    Kreise adjacent to Low-Low clusters show slower deterioration
+    than isolated ones? (Requires spatial panel model, Chapter 4)
+
+  H5 (Configuration asymmetry): The conditions for HIGH civic
+    elasticity (presence) are not the mirror image of LOW (absence).
+    Equifinality in the positive outcome does not imply a single
+    path to vulnerability. (Standard QCA asymmetry principle)
+    
+
+============================================================
+  8. SUMMARY FOR DISSERTATION
+============================================================
+
+  Key findings from EDA Workstream E (fsQCA):
+
+  [Method]
+  Fuzzy-set QCA applied to N=400 Kreise with 5 conditions (CEI, AR,
+  BC, NR, STRUCT) plus EAST dichotomy. Direct calibration (Ragin 2008)
+  with percentile anchors (20th/50th/80th pct). Outcome: above-median
+  CEI as proxy for consistent buffering (WS-B data not directly joined).
+
+  [Necessity — quasi-necessary condition identified]
+  ~EAST reaches consistency 0.899 — just below 0.90 but theoretically
+  significant: being in West Germany is a near-necessary condition for
+  high civic elasticity at the configurational level. NR (0.769) and
+  STRUCT (0.761) are relevant but not individually necessary. The INUS
+  causal framework applies: conditions are jointly sufficient only
+  in combination.
+
+  [Sufficiency — with construct validity caveat]
+  Solution: 1 term(s)
+  Solution consistency: 0.8510  Coverage: 0.6784
+  Consistency and coverage meet targets (>= 0.75).
+
+  CONSTRUCT VALIDITY NOTE: NR is a dimension of CEI (the outcome),
+  creating partial construct contamination in the NR * ~EAST solution.
+  The robustness check with voter turnout as independent outcome found
+  NO sufficient configurations — the more conservative signal. The NR
+  finding should be framed carefully: NR identifies normative engagement
+  as the most discriminating sufficient condition in Western Kreise, not
+  a mechanistic claim that NR causes CEI.
+
+  [Configurational logic — East/West asymmetry is the core finding]
+  ALL 5 sufficient configurations are Western (EAST=0). The largest
+  Eastern configuration (config 13, N=22) has consistency 0.364 — far
+  below threshold. No combination of AR, BC, NR, STRUCT is sufficient
+  for high civic elasticity in Eastern Kreise. Eastern Kreise operate
+  under a fundamentally different configurational logic, consistent with
+  the 45% higher CEI volatility (WS-B) and lower structural baseline.
+  This should be framed as configurational asymmetry between post-
+  transition and established civic systems — not merely a West > East
+  gradient — and connects directly to H3 (East divergence hypothesis).
+
+  [Phase 3 implications]
+  QCA generates 5 testable hypotheses for comparative case studies
+  (H1–H5). The most theoretically productive comparison pairs are:
+    (1) Kassel vs Vorpommern-Rügen: extreme positive/negative poles
+    (2) Rostock vs Erfurt: East cases with different recovery paths
+    (3) Flensburg vs rural Schleswig-Holstein: spatial proximity test
+  Each pair should be investigated via process-tracing (Chapter 5).
+
+  [Limitations]
+  (a) Large-N QCA (N=400) is methodologically valid but increases
+      risk of spurious configurations. Robustness checks at multiple
+      thresholds mitigate this.
+  (b) Limited diversity: 4 unobserved configurations out of 32 possible
+      (very low — large-N QCA advantage). Conservative solution only.
+  (c) Outcome operationalisation: above-median CEI is a cross-sectional
+      proxy. Temporal outcome (WS-B buffer classification) should be
+      used in revised version once joined to this dataset.
+    
