@@ -85,10 +85,25 @@ LAYER_LABELS = {
     "elasticity": "🔄 Elasticity — Civic Regeneration",
 }
 
+# Display names where the indicator key would mislead (apply_civic_pages: afd label)
+IND_LABELS = {"extremist_vote_share": "AfD Second-Vote Share",
+              "party_fragmentation": "Party Fragmentation (ENPP)",
+              "vdem_liberal_democracy": "V-Dem Liberal Democracy Index (0–1)"}
+# apply_civic_pages: vdem scoring - the note on the two ways to score V-Dem
+VDEM_NOTE = ("The index uses each indicator's own value on a 0–1 scale: turnout as the share of voters, 1 minus Gini / 100, V-Dem's own value. The rank against Germany's own values is shown for comparison; it shows good and bad years, but turns small changes into large score changes.")  # apply_civic2: own values
+
+
+def _ind_label(key):
+    return IND_LABELS.get(key, key.replace("_", " ").title())
+
+
 # ─── Database Helpers ─────────────────────────────────────────────────────────
 @st.cache_resource
 def get_conn():
-    return psycopg2.connect(**DB_CONFIG)
+    conn = psycopg2.connect(**DB_CONFIG)
+    # no transaction left open between queries (apply_civic_step3.py)
+    conn.set_session(readonly=True, autocommit=True)
+    return conn
 
 
 def run_query(sql, params=None):
@@ -108,7 +123,7 @@ def load_resilience_index():
     return run_query("""
         SELECT
             observed_date, overall_score,
-            surface_score, percolation_score, deep_score
+            surface_score, percolation_score, deep_score, layer_weights
         FROM dri.resilience_index
         WHERE region_id = (SELECT id FROM dri.regions WHERE ags_code = '00')
         ORDER BY observed_date
@@ -143,6 +158,7 @@ def load_indicator_scores():
         FROM dri.observations o
         JOIN dri.indicators i ON i.id = o.indicator_id
         LEFT JOIN dri.normalized_scores ns ON ns.observation_id = o.id
+                                          AND ns.normalization = 'rank'
         WHERE o.region_id = (SELECT id FROM dri.regions WHERE ags_code = '00')
         ORDER BY i.layer, i.indicator_key, o.observed_date
     """)
@@ -158,6 +174,9 @@ def load_election_data():
         FROM dri.observations o
         JOIN dri.indicators i ON i.id = o.indicator_id
         WHERE i.source_id = (SELECT id FROM dri.data_sources WHERE source_key = 'bundeswahlleiter')
+          -- apply_civic_pages: elections - Germany only (the state rows were stacked into the bars)
+          AND o.region_id = (SELECT id FROM dri.regions WHERE ags_code = '00')
+          AND i.indicator_key IN ('voter_turnout', 'party_fragmentation', 'extremist_vote_share')
         ORDER BY o.observed_date, i.indicator_key
     """)
 
@@ -197,6 +216,7 @@ def load_latest_scores():
         FROM dri.observations o
         JOIN dri.indicators i ON i.id = o.indicator_id
         LEFT JOIN dri.normalized_scores ns ON ns.observation_id = o.id
+                                          AND ns.normalization = 'rank'
         WHERE o.region_id = (SELECT id FROM dri.regions WHERE ags_code = '00')
           AND ns.score IS NOT NULL
         ORDER BY i.indicator_key, o.observed_date DESC
@@ -211,7 +231,8 @@ def load_bundesland_geojson():
         SELECT
             r.ags_code,
             r.name,
-            ST_AsGeoJSON(r.geom) AS geometry
+            -- apply_civic_pages: geometry - simplified to ~200 m for the browser
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(r.geom, 0.002), 4) AS geometry
         FROM dri.regions r
         WHERE r.level = 'land' AND r.geom IS NOT NULL
     """)
@@ -314,7 +335,9 @@ def load_kreis_geojson():
     """Load Kreis geometries as GeoJSON for Plotly choropleth."""
     import json as _json
     df = run_query("""
-        SELECT r.ags_code, r.name, ST_AsGeoJSON(r.geom) AS geometry
+        SELECT r.ags_code, r.name,
+               -- apply_civic_pages: geometry - simplified to ~200 m for the browser
+               ST_AsGeoJSON(ST_SimplifyPreserveTopology(r.geom, 0.002), 4) AS geometry
         FROM dri.regions r
         WHERE r.level = 'kreis' AND r.geom IS NOT NULL
     """)
@@ -542,23 +565,25 @@ def make_election_chart(df_elections, year_range):
     fig = make_subplots(
         rows=3, cols=1,
         subplot_titles=["Voter Turnout (%)", "Party Fragmentation (ENPP)",
-                        "Extremist Vote Share (%)"],
+                        "AfD Second-Vote Share (%)"],  # apply_civic_pages: afd label
         shared_xaxes=True,
         vertical_spacing=0.1,
     )
 
     for i, (key, color, row) in enumerate([
-        ("voter_turnout", COLORS["success"], 1),
-        ("party_fragmentation", COLORS["percolation"], 2),
-        ("extremist_vote_share", COLORS["danger"], 3),
+        ("voter_turnout", COLORS["success"], 1),          # apply_civic_pages: election colours
+        ("party_fragmentation", COLORS["danger"], 2),
+        ("extremist_vote_share", COLORS["percolation"], 3),
     ]):
         ind_df = df[df["indicator_key"] == key].sort_values("year")
+        if key == "extremist_vote_share":
+            ind_df = ind_df[ind_df["year"] >= 2013]   # the AfD was founded in 2013
         if not ind_df.empty:
             fig.add_trace(
                 go.Bar(
                     x=ind_df["year"],
                     y=ind_df["value"],
-                    name=key.replace("_", " ").title(),
+                    name=_ind_label(key),
                     marker_color=color,
                     text=ind_df["value"].round(1),
                     textposition="outside",
@@ -566,6 +591,8 @@ def make_election_chart(df_elections, year_range):
                 ),
                 row=row, col=1,
             )
+            # room above the bars for the value labels
+            fig.update_yaxes(range=[0, float(ind_df["value"].max()) * 1.2], row=row, col=1)
 
     fig.update_layout(
         height=650,
@@ -575,53 +602,106 @@ def make_election_chart(df_elections, year_range):
     return fig
 
 
+VDEM_INDICES = [   # (key, display name, colour)  apply_civic_pages: vdem page
+    ("vdem_electoral_democracy", "Electoral Democracy", "#1f77b4"),
+    ("vdem_liberal_democracy", "Liberal Democracy", "#ff7f0e"),
+    ("vdem_participatory_democracy", "Participatory Democracy", "#2ca02c"),
+    ("vdem_deliberative_democracy", "Deliberative Democracy", "#d62728"),
+    ("vdem_egalitarian_democracy", "Egalitarian Democracy", "#9467bd"),
+    ("vdem_press_freedom", "Freedom of Expression and Alternative Information", "#8c564b"),
+]
+
+
 def make_vdem_chart(df_scores, year_range):
-    """Create V-Dem democracy indices comparison."""
-    df = df_scores.copy()
-    df["year"] = pd.to_datetime(df["observed_date"]).dt.year
-    df = df[
-        (df["indicator_key"].str.startswith("vdem_")) &
-        (df["year"] >= year_range[0]) &
-        (df["year"] <= year_range[1])
-    ]
-
+    """V-Dem indices for Germany; None when there are no V-Dem rows in the selected years."""
+    if df_scores.empty:
+        return None
+    df = df_scores[df_scores["indicator_key"].str.startswith("vdem_")].copy()
     if df.empty:
-        return go.Figure()
-
-    vdem_colors = {
-        "vdem_electoral_democracy": "#1f77b4",
-        "vdem_liberal_democracy": "#ff7f0e",
-        "vdem_participatory_democracy": "#2ca02c",
-        "vdem_deliberative_democracy": "#d62728",
-        "vdem_egalitarian_democracy": "#9467bd",
-        "vdem_press_freedom": "#8c564b",
-    }
+        return None
+    df["year"] = pd.to_datetime(df["observed_date"]).dt.year
+    df = df[(df["year"] >= year_range[0]) & (df["year"] <= year_range[1])]
+    df = df.drop_duplicates(["indicator_key", "year"])
+    if df.empty:
+        return None
 
     fig = go.Figure()
-    for ind_key in df["indicator_key"].unique():
-        ind_df = df[df["indicator_key"] == ind_key].sort_values("year")
-        label = ind_key.replace("vdem_", "").replace("_", " ").title()
-
+    for key, label, colour in VDEM_INDICES:
+        d = df[df["indicator_key"] == key].sort_values("year")
+        if d.empty:
+            continue
+        interval = [f" ({lo:.2f}–{hi:.2f})" if pd.notna(lo) and pd.notna(hi) else ""
+                    for lo, hi in zip(d["confidence_low"], d["confidence_high"])]
         fig.add_trace(go.Scatter(
-            x=ind_df["year"],
-            y=ind_df["raw_value"],
-            mode="lines+markers",
-            name=label,
-            line=dict(color=vdem_colors.get(ind_key, "#333"), width=2),
-            marker=dict(size=4),
-            hovertemplate=f"{label}: %{{y:.3f}}<extra></extra>",
+            x=d["year"], y=d["raw_value"], customdata=interval,
+            mode="lines+markers", name=label,
+            line=dict(color=colour, width=2), marker=dict(size=4),
+            hovertemplate=f"{label}: %{{y:.2f}}%{{customdata}}<extra></extra>",
         ))
 
+    y0, y1 = int(df["year"].min()), int(df["year"].max())
     fig.update_layout(
-        title="V-Dem Democracy Indices — Germany",
-        xaxis_title="Year",
-        yaxis_title="Index Value (0–1)",
+        title=f"V-Dem indices — Germany, {y0}–{y1}",
+        xaxis_title=None,   # apply_civic_pages: vdem legend
+        yaxis_title="Index (0–1)",
         yaxis=dict(range=[0, 1.05]),
         template="plotly_white",
-        height=450,
-        legend=dict(orientation="h", yanchor="bottom", y=-0.25, xanchor="center", x=0.5),
+        height=480,
+        legend=dict(orientation="h", yanchor="top", y=-0.1, xanchor="center", x=0.5),
         hovermode="x unified",
     )
+    return fig
+
+
+# ─── Layer Drill-Down panels (apply_civic_pages: drilldown) ───────────────
+DRILL_TITLES = {"gini_coefficient": "Income inequality: Gini coefficient (0–100)"}
+DRILL_UNITS = {"voter_turnout": " %", "extremist_vote_share": " %"}
+
+
+def _drill_frame(df_scores, layer, year_range):
+    """National rows of one layer within the selected years, one row per indicator and date."""
+    df = df_scores[df_scores["layer"] == layer].copy()
+    if df.empty:
+        return df
+    df["year"] = pd.to_datetime(df["observed_date"]).dt.year
+    df["direction"] = df["direction"].fillna("positive")
+    df = df[(df["year"] >= year_range[0]) & (df["year"] <= year_range[1])]
+    return df.drop_duplicates(["indicator_key", "observed_date"]).sort_values(["indicator_key", "year"])
+
+
+def _drill_keys(df, neutral):
+    if df.empty:
+        return []
+    dirs = df.groupby("indicator_key")["direction"].first()
+    # V-Dem is not part of the index; it has its own page (apply_civic_pages: vdem page)
+    keys = [k for k in dirs.index if (dirs[k] == "neutral") == neutral
+            and not k.startswith("vdem_")]          # V-Dem has its own panel below
+    order = ["voter_turnout", "extremist_vote_share"]
+    return sorted(keys, key=lambda k: (order.index(k) if k in order else len(order), k))
+
+
+def make_drill_panels(df, keys, value_col, layer):
+    """One panel per indicator: 'raw_value' with its unit, or 'normalized_score' (0-1)."""
+    keys = [k for k in keys if df.loc[df["indicator_key"] == k, value_col].notna().any()]
+    if not keys:
+        return None
+    score = value_col == "normalized_score"
+    spacing = min(0.18, 0.9 / (len(keys) - 1)) if len(keys) > 1 else 0.1
+    fig = make_subplots(rows=len(keys), cols=1, vertical_spacing=spacing,
+                        subplot_titles=[DRILL_TITLES.get(k, _ind_label(k)) for k in keys])
+    for i, k in enumerate(keys, start=1):
+        d = df[df["indicator_key"] == k]
+        unit = DRILL_UNITS.get(k, "")
+        hover = (f"%{{x}}<br>Score: %{{y:.2f}}<br>Value: %{{customdata:.1f}}{unit}<extra></extra>"
+                 if score else f"%{{x}}<br>%{{y:.1f}}{unit}<extra></extra>")
+        fig.add_trace(go.Scatter(x=d["year"], y=d[value_col], customdata=d["raw_value"],
+                                 mode="lines+markers", line=dict(color=COLORS[layer], width=2),
+                                 marker=dict(size=5), hovertemplate=hover, showlegend=False),
+                      row=i, col=1)
+        if score:
+            fig.update_yaxes(range=[-0.05, 1.05], row=i, col=1)
+    fig.update_layout(height=230 * len(keys) + 60, template="plotly_white", showlegend=False,
+                      margin=dict(t=50, b=30))
     return fig
 
 
@@ -738,7 +818,7 @@ def make_east_west_chart(df_ew, indicator_key, year_range):
             marker=dict(size=6),
         ))
 
-    label = indicator_key.replace("_", " ").title()
+    label = _ind_label(indicator_key)
     fig.update_layout(
         title=f"East vs West — {label}",
         xaxis_title="Year", yaxis_title=label,
@@ -800,8 +880,11 @@ def main():
         )
 
         st.divider()
-        st.caption("Data: GENESIS, Eurostat, V-Dem, Bundeswahlleiter"
-                   + (", INKAR" if _HAS_CSRE else ""))
+        # apply_civic_pages: footer - only sources with data loaded (nothing from GENESIS yet)
+        st.caption("Data: Die Bundeswahlleiterin, Eurostat, V-Dem"
+                   + (", INKAR (BBSR), association register (OffeneRegister.de), Freiwilligensurvey, "
+                      "Mehr Demokratie e.V." if _HAS_CSRE else "")
+                   + "; credits on each page.")  # apply_civic_pages: footer v2
         st.caption("Model: Aquifer (Surface → Percolation → Deep)"
                    + (" + Elasticity" if _HAS_CSRE else ""))
         st.caption("EDA: " + ("WS-A–E loaded" if _HAS_EDA else "run load_eda_results.py"))
@@ -823,7 +906,7 @@ def main():
         The CSRE platform measures democratic resilience and civic elasticity across ~400 German
         districts (Kreise). Resilience is modeled like groundwater through the **Aquifer Model**:
         fast-moving **surface signals** (protests, events) percolate through **institutional dynamics**
-        (elections, press freedom) down to slow-changing **structural foundations** (inequality,
+        (elections; for Germany also the V-Dem Liberal Democracy Index) down to slow-changing **structural foundations** (inequality,
         education, demographics). **Civic elasticity** — society's capacity to deform under stress
         and reconstitute — is measured across all layers via the Civic Elasticity Index (CEI).
         The **Decision Support System** forecasts how civic capacity evolves under different
@@ -832,31 +915,58 @@ def main():
 
         # ── KPI Cards ────────────────────────────────────────────────────
         if not df_ri.empty:
+            # apply_civic_pages: overview - one row per year; each layer card
+            # shows the year of its latest data within the index window
             latest = df_ri.iloc[-1]
             prev = df_ri.iloc[-2] if len(df_ri) > 1 else latest
+            lw = latest.get("layer_weights")
+            lw = lw if isinstance(lw, dict) else {}
+            src = lw.get("source_year") or {}
+            window = lw.get("window_years", 4)
+            year = pd.to_datetime(latest["observed_date"]).year
+            prev_year = pd.to_datetime(prev["observed_date"]).year
+
+            def _layer_metric(label, key):
+                score = latest.get(f"{key}_score")
+                if score is None or pd.isna(score):
+                    st.metric(label, "Not measured")
+                    st.caption("needs ACLED protest data" if key == "surface"
+                               else f"no data in the last {window} years")
+                else:
+                    st.metric(label, f"{score:.1%}")
+                    st.caption(f"latest data: {src.get(key, year)}")
 
             col1, col2, col3, col4 = st.columns(4)
 
             with col1:
                 delta = (latest["overall_score"] - prev["overall_score"]) * 100
                 st.metric(
-                    "Overall Resilience",
+                    f"Overall Resilience {year}",
                     f"{latest['overall_score']:.1%}",
-                    f"{delta:+.1f}pp",
+                    f"{delta:+.1f}pp vs {prev_year}" if prev_year != year else None,
                     delta_color="normal",
                 )
+                st.caption(f"weighted mean of the measured layers, latest value per layer "
+                           f"within {window} years")
             with col2:
-                score = latest.get("deep_score")
-                st.metric("🪨 Deep Aquifer",
-                          f"{score:.1%}" if score and not pd.isna(score) else "—")
+                _layer_metric("🪨 Deep Aquifer", "deep")
             with col3:
-                score = latest.get("percolation_score")
-                st.metric("💧 Percolation",
-                          f"{score:.1%}" if score and not pd.isna(score) else "—")
+                _layer_metric("💧 Percolation", "percolation")
             with col4:
-                score = latest.get("surface_score")
-                st.metric("🌊 Surface",
-                          f"{score:.1%}" if score and not pd.isna(score) else "No data yet")
+                _layer_metric("🌊 Surface", "surface")
+            st.caption("Germany's percolation layer includes the V-Dem Liberal Democracy Index (Coppedge et al. "
+                       "2026, doi:10.23696/vdemds26). National resilience and percolation values are shared "
+                       "under CC BY-SA 4.0.")
+            try:
+                cmp = run_query("SELECT overall_rank, percolation_rank FROM dri.resilience_vdem_compare "
+                                "WHERE year = %(y)s", {"y": int(year)})
+            except Exception:
+                cmp = pd.DataFrame()
+            if not cmp.empty and pd.notna(cmp.iloc[0]["overall_rank"]):
+                st.caption(f"For comparison, with all indicators ranked against Germany's own values: overall "
+                           f"{cmp.iloc[0]['overall_rank']:.1%}, percolation {cmp.iloc[0]['percolation_rank']:.1%} "
+                           f"({year}).")
+            st.caption(VDEM_NOTE)
 
         st.divider()
 
@@ -903,36 +1013,50 @@ def main():
                     use_container_width=True,
                 )
 
-        # ── Latest Indicator Snapshot ─────────────────────────────────────
+        # ── Latest Indicator Snapshot (apply_civic_pages: overview scores) ──
         st.divider()
         st.subheader("📋 Latest Indicator Scores")
+        st.caption("Germany: the latest value of each indicator in the resilience index and its 0–1 score "
+                   "(ranked against Germany's own values over time, except V-Dem Liberal Democracy, which "
+                   "enters with its own V-Dem value; 1 = best for resilience).")
 
         if not df_latest.empty:
+            def _fmt_value(v):
+                return f"{v:,.2f}" if abs(v) < 10 else f"{v:,.1f}"
+
             for layer in ["deep", "percolation", "surface"]:
                 layer_df = df_latest[df_latest["layer"] == layer]
                 if layer_df.empty:
                     continue
+                direction = layer_df["direction"].fillna("positive")
+                is_vdem = layer_df["indicator_key"].str.startswith("vdem_")
+                in_index = layer_df[(direction != "neutral")
+                                    & (~is_vdem | (layer_df["indicator_key"] == "vdem_liberal_democracy"))]
+                neutral = layer_df[direction == "neutral"]
 
                 st.markdown(f"**{LAYER_LABELS.get(layer, layer)}**")
-
-                for _, row in layer_df.iterrows():
+                for _, row in in_index.iterrows():
                     score = row["normalized_score"]
-                    raw = row["raw_value"]
-                    direction = row["direction"]
-                    name = row["indicator_key"].replace("_", " ").title()
-
-                    if score is not None and not pd.isna(score):
-                        bar_color = (COLORS["success"] if score > 0.6
-                                     else COLORS["accent"] if score > 0.3
-                                     else COLORS["danger"])
-                        dir_icon = {"positive": "↑", "negative": "↓", "neutral": "↔"}.get(direction, "")
-
-                        col_a, col_b = st.columns([3, 1])
-                        with col_a:
-                            st.progress(min(score, 1.0), text=f"{name} {dir_icon}")
-                        with col_b:
-                            st.caption(f"Score: {score:.3f} | Raw: {raw:,.1f}")
-
+                    ranked = None
+                    if row["indicator_key"] == "vdem_liberal_democracy":   # the index uses its own value
+                        ranked, score = score, row["raw_value"]
+                    if score is None or pd.isna(score):
+                        continue
+                    dir_icon = "↓" if row["direction"] == "negative" else "↑"
+                    year = pd.to_datetime(row["observed_date"]).year
+                    col_a, col_b = st.columns([3, 1])
+                    with col_a:
+                        st.progress(min(float(score), 1.0),
+                                    text=f"{_ind_label(row['indicator_key'])} {dir_icon}")
+                    with col_b:
+                        st.caption(f"Score: {score:.3f} | Value: {_fmt_value(row['raw_value'])} ({year})"
+                                   + (f" | ranked: {ranked:.3f}" if ranked is not None and pd.notna(ranked) else ""))
+                for _, row in neutral.iterrows():
+                    year = pd.to_datetime(row["observed_date"]).year
+                    st.caption(f"{_ind_label(row['indicator_key'])}: {_fmt_value(row['raw_value'])} ({year}), "
+                               "neutral, not part of the index")
+                if layer == "percolation" and is_vdem.sum() > 1:
+                    st.caption("The other five V-Dem indices are shown on the V-Dem page for context.")
                 st.markdown("")
 
     # ══════════════════════════════════════════════════════════════════════
@@ -941,9 +1065,8 @@ def main():
     elif page == "🗺️ Bundesland Map":
         st.markdown("# 🗺️ Bundesland Map")
         st.markdown("""
-        Choropleth maps showing indicator values and resilience scores
-        across all 16 German states. PostGIS geometries also available
-        for QGIS/MapServer via the `dri.v_bundesland_*` views.
+        Choropleth maps of election results and the resilience index
+        for the 16 German states.
         """)
 
         geojson = load_bundesland_geojson()
@@ -954,7 +1077,7 @@ def main():
             map_mode = st.selectbox("Map mode", [
                 "Resilience Index",
                 "Election: Voter Turnout",
-                "Election: Extremist Vote Share",
+                "Election: AfD Second-Vote Share",
                 "Election: Party Fragmentation",
             ])
         with col_sel2:
@@ -981,41 +1104,56 @@ def main():
                         colorscale="RdYlGn", value_label="Score (0–1)",
                     )
                     st.plotly_chart(fig, use_container_width=True)
+                    # apply_civic_pages: credits
+                    st.caption("Resilience index: own calculation from Bundestag election results, "
+                               "Die Bundeswahlleiterin, Wiesbaden (dl-de/by-2-0). Boundaries: © GeoBasis-DE / BKG (2026), dl-de/by-2-0.")
 
                     # Show layer breakdown
                     st.subheader("Layer Breakdown by State")
-                    display_df = df_bl[["ags_code", "region_name", "overall_score",
-                                        "deep_score", "percolation_score"]].copy()
-                    display_df.columns = ["AGS", "State", "Overall", "Deep", "Percolation"]
+                    # apply_civic_pages: bundesland - say which layers are measured per state
+                    cols = ["ags_code", "region_name", "overall_score"]
+                    names = ["AGS", "State", "Overall"]
+                    for key, label in (("deep_score", "Deep"), ("percolation_score", "Percolation"),
+                                       ("surface_score", "Surface")):
+                        if df_bl[key].notna().any():
+                            cols.append(key)
+                            names.append(label)
+                    if df_bl["deep_score"].isna().all():
+                        st.caption("Per state, only the election layer (percolation) is measured; "
+                                   "the deep layer has no state-level data yet.")
+                    display_df = df_bl[cols].copy()
+                    display_df.columns = names
                     display_df = display_df.sort_values("Overall", ascending=False)
                     st.dataframe(display_df, use_container_width=True, hide_index=True)
                 else:
                     st.warning("No resilience index data at Bundesland level yet.")
             else:
-                st.warning("No Bundesland resilience data. Run the pipeline with state-level sources.")
+                st.warning("No resilience data for the states.")
 
         else:
             # Map election indicators
             indicator_map = {
                 "Election: Voter Turnout": "voter_turnout",
-                "Election: Extremist Vote Share": "extremist_vote_share",
+                "Election: AfD Second-Vote Share": "extremist_vote_share",
                 "Election: Party Fragmentation": "party_fragmentation",
             }
             ind_key = indicator_map.get(map_mode)
             df_bl = load_bundesland_data(indicator_key=ind_key, year=map_year)
 
             if not df_bl.empty:
-                reverse = ind_key == "extremist_vote_share"
-                cscale = "RdYlGn" if not reverse else "RdYlGn"
+                reverse = False
+                cscale = "RdYlGn" if ind_key == "voter_turnout" else "Blues"  # apply_civic1: AfD share neutral
 
                 fig = make_choropleth(
                     geojson, df_bl, "raw_value",
                     f"{map_mode} — {map_year}",
                     colorscale=cscale,
                     reverse_scale=reverse,
-                    value_label=ind_key.replace("_", " ").title(),
+                    value_label=_ind_label(ind_key),
                 )
                 st.plotly_chart(fig, use_container_width=True)
+                st.caption(f"Bundestag election {map_year}, results by state: "
+                           "Die Bundeswahlleiterin, Wiesbaden (dl-de/by-2-0). Boundaries: © GeoBasis-DE / BKG (2026), dl-de/by-2-0.")
 
                 # Table
                 display_df = df_bl[["ags_code", "region_name", "raw_value"]].copy()
@@ -1023,29 +1161,11 @@ def main():
                 display_df = display_df.sort_values(display_df.columns[2], ascending=False)
                 st.dataframe(display_df, use_container_width=True, hide_index=True)
             else:
-                st.warning(f"No Bundesland data for {ind_key} in {map_year}. "
-                           "Run: `python3 run_all.py --source elections_states`")
+                st.warning("No data for this indicator and year.")
 
-        # PostGIS info box
-        with st.expander("🔗 Connect with GIS Software"):
-            st.markdown(f"""
-            **PostGIS Views for QGIS / MapServer / GeoServer:**
-            
-            Connect to the `democratic_resilience` database and use these views:
-            
-            | View | Description |
-            |------|------------|
-            | `dri.v_bundesland_resilience` | Latest resilience + geometry |
-            | `dri.v_bundesland_resilience_ts` | Full time series + geometry |
-            | `dri.v_bundesland_indicators` | All indicators + geometry |
-            | `dri.v_bundesland_elections` | Election data + geometry |
-            | `dri.v_bundesland_layers` | Layer composites + geometry |
-            | `dri.v_regions_overview` | Region summary + geometry |
-            | `dri.v_events_map` | Point events (ACLED) |
-            
-            **QGIS:** Layer → Add PostGIS Layer → New Connection → select view  
-            **MapServer:** Use `CONNECTIONTYPE POSTGIS` with view name as `DATA`
-            """)
+        # apply_civic_pages: bundesland - public map service instead of internal views
+        st.caption("The Civic Elasticity Index is also published as an OGC Web Map Service: "
+                   "[WMS capabilities](https://mapservice.ubec.network/wms/?map=dri&SERVICE=WMS&REQUEST=GetCapabilities)")
 
     # ══════════════════════════════════════════════════════════════════════
     # PAGE: KREIS MAP
@@ -1053,19 +1173,24 @@ def main():
     elif page == "🔍 Kreis Map":
         st.markdown("# 🔍 Kreis (District) Map")
         st.markdown("""
-        Choropleth maps at district level (~400 Kreise). Data from INKAR (BBSR)
-        and Regionalstatistik. PostGIS geometries available via `dri.v_kreis_*` views.
+        Maps of indicators for the 400 German districts (Kreise), on the INKAR 2025
+        boundaries (Hanau is shown within the Main-Kinzig-Kreis).
         """)
 
         kreis_geojson = load_kreis_geojson()
         df_available = load_kreis_indicators_available()
 
         if kreis_geojson is None:
-            st.warning("No Kreis geometries loaded. Run: `python3 run_all.py --source geo_kreise`")
+            st.warning("No data available.")
         elif df_available.empty:
-            st.warning("No Kreis-level data yet. Run: `python3 run_all.py --source inkar`")
+            st.warning("No data available.")
         else:
-            # Indicator selector
+            # apply_civic_pages: kreismap - only indicators measured per Kreis:
+            # the INKAR indicators and the two association indicators (the ce_*
+            # INKAR copies and the state-level values copied to every Kreis are left out)
+            df_available = df_available[
+                df_available["indicator_key"].str.startswith("inkar_")
+                | df_available["indicator_key"].isin(["ce_verein_density", "ce_verein_diversity"])]
             ind_options = df_available["indicator_key"].tolist()
             ind_labels = {row["indicator_key"]: f"{row['name']} ({row['n_kreise']} Kreise)"
                           for _, row in df_available.iterrows()}
@@ -1085,15 +1210,27 @@ def main():
                     direction = ind_row.iloc[0]["direction"] if not ind_row.empty else "neutral"
                     reverse = direction == "negative"
 
-                    label = selected_ind.replace("_", " ").title()
+                    name = (ind_row.iloc[0]["name"] if not ind_row.empty and ind_row.iloc[0]["name"]
+                            else {"ce_verein_density": "Registered associations per 1,000 inhabitants",
+                                  "ce_verein_diversity": "Thematic diversity of associations (Shannon H)"}
+                            .get(selected_ind, selected_ind.replace("_", " ").title()))
+                    years = pd.to_datetime(df_kreis["observed_date"]).dt.year
+                    y0, y1 = int(years.min()), int(years.max())
+                    year_txt = str(y1) if y0 == y1 else f"{y0}–{y1}"
+                    unit = (name[name.rfind("(") + 1:name.rfind(")")]
+                            if name.endswith(")") and "(" in name else "Value")
                     fig = make_choropleth(
                         kreis_geojson, df_kreis, "raw_value",
-                        f"{label} — Latest by Kreis",
-                        colorscale="RdYlGn",
+                        f"{name} — {year_txt}",
+                        # no good/bad colours for indicators without a direction
+                        colorscale="Blues" if direction == "neutral" else "RdYlGn",
                         reverse_scale=reverse,
-                        value_label=label,
+                        value_label=unit,
                     )
                     st.plotly_chart(fig, use_container_width=True)
+                    source = ("German register of associations, data from OpenCorporates via OffeneRegister.de (Open Knowledge Foundation Deutschland), 2019" if selected_ind.startswith("ce_verein")
+                              else "INKAR – Indikatoren und Karten zur Raum- und Stadtentwicklung, BBSR Bonn, 2025")
+                    st.caption(f"{source}. Boundaries: © GeoBasis-DE / BKG (2026), dl-de/by-2-0.")
 
                     # Stats
                     st.subheader("📊 Distribution")
@@ -1125,18 +1262,8 @@ def main():
                 else:
                     st.info("No data available for this indicator.")
 
-        # GIS info
-        with st.expander("🔗 Kreis PostGIS Views"):
-            st.markdown("""
-            | View | Description |
-            |------|------------|
-            | `dri.v_kreis_resilience` | Latest resilience + geometry |
-            | `dri.v_kreis_indicators_latest` | Latest indicator values + geometry |
-            | `dri.v_kreis_timeseries` | Full time series |
-            | `dri.v_kreis_layers` | Layer composites |
-            | `dri.v_kreis_overview` | Summary for QGIS |
-            | `dri.mv_kreis_snapshot` | Wide-format materialized view |
-            """)
+        st.caption("The Civic Elasticity Index is also published as an OGC Web Map Service: "
+                   "[WMS capabilities](https://mapservice.ubec.network/wms/?map=dri&SERVICE=WMS&REQUEST=GetCapabilities)")
 
     # ══════════════════════════════════════════════════════════════════════
     # PAGE: EAST VS WEST
@@ -1152,15 +1279,21 @@ def main():
         df_ew = load_east_west()
 
         if df_ew.empty:
-            st.warning("No Bundesland-level data yet. Run: `python3 run_all.py`")
+            st.warning("No data available.")
         else:
             # Available indicators with state data
-            available = sorted(df_ew["indicator_key"].unique())
-            selected = st.selectbox("Indicator", available,
-                                    format_func=lambda x: x.replace("_", " ").title())
+            # apply_civic_pages: eastwest - the three election indicators only
+            # (ce_voter_turnout_btw is a second turnout series, 2021/2025 only)
+            election_indicators = ["voter_turnout", "extremist_vote_share", "party_fragmentation"]
+            available = [i for i in election_indicators if i in set(df_ew["indicator_key"])]
+            selected = st.selectbox("Indicator", available, format_func=_ind_label)
 
             fig = make_east_west_chart(df_ew, selected, year_range)
             st.plotly_chart(fig, use_container_width=True)
+            st.caption("East and West are unweighted means of the states (each state counts once). "
+                       "Berlin is counted as East.")
+            st.caption("Bundestag elections, results by state: Die Bundeswahlleiterin, Wiesbaden "
+                       "(dl-de/by-2-0).")
 
             # Show latest values
             st.subheader("Latest Values")
@@ -1168,9 +1301,9 @@ def main():
             if not df_latest_ew.empty:
                 latest_year = df_latest_ew["year"].max()
                 df_show = df_latest_ew[df_latest_ew["year"] == latest_year][
-                    ["region_group", "avg_value", "avg_score"]
+                    ["region_group", "avg_value"]
                 ].copy()
-                df_show.columns = ["Region", "Avg Value", "Avg Score"]
+                df_show.columns = ["Region", f"Mean of states, {latest_year}"]
                 st.dataframe(df_show, use_container_width=True, hide_index=True)
 
             # Multi-indicator comparison
@@ -1193,80 +1326,128 @@ def main():
     # ══════════════════════════════════════════════════════════════════════
     elif page == "🏗️ Layer Drill-Down":
         st.markdown("# 🏗️ Layer Drill-Down")
-        st.markdown("Explore individual indicators within each aquifer layer.")
+        st.markdown("Germany-level indicators in each aquifer layer: the measured values and "
+                    "the 0–1 scores that feed the resilience index.")  # apply_civic_pages: drilldown
 
         tab_deep, tab_perc, tab_surf = st.tabs([
             "🪨 Deep Aquifer", "💧 Percolation", "🌊 Surface"
         ])
 
         with tab_deep:
-            st.markdown("""
-            **Deep Aquifer** — Structural foundations that change over years or decades:
-            inequality, demographics, education, employment.
-            """)
-            fig = make_deep_aquifer_chart(df_scores, year_range)
-            st.plotly_chart(fig, use_container_width=True)
-
-            st.subheader("Normalized Scores (0 = worst, 1 = best for resilience)")
-            sparklines = make_indicator_sparklines(df_scores, "deep", year_range)
-            if sparklines:
-                st.plotly_chart(sparklines, use_container_width=True)
+            st.markdown("**Deep Aquifer**: structural foundations that change over years or decades.")
+            d_deep = _drill_frame(df_scores, "deep", year_range)
+            keys = _drill_keys(d_deep, False) + _drill_keys(d_deep, True)
+            fig = make_drill_panels(d_deep, keys, "raw_value", "deep") if keys else None
+            if fig is None:
+                st.info("No data for the selected years.")
+            else:
+                st.plotly_chart(fig, use_container_width=True)
+                fig = make_drill_panels(d_deep, _drill_keys(d_deep, False), "normalized_score", "deep")
+                if fig is not None:
+                    st.subheader("Score (0 = worst, 1 = best for resilience)")
+                    st.plotly_chart(fig, use_container_width=True)
+                    st.caption("Rank 0–1 among Germany's own values in all years with data; 1 = best year "
+                               "(for inequality, lower is better). For comparison: the index uses 1 minus Gini / 100.")
+                if "gini_coefficient" in keys:
+                    st.caption("Source: Eurostat, ilc_di12 (EU-SILC), © European Union, CC BY 4.0; scores: own calculation.")
+            st.caption("Deep-layer indicators by Kreis (INKAR) are on the Kreis Map.")
 
         with tab_perc:
-            st.markdown("""
-            **Percolation Layer** — Medium-term institutional dynamics: election patterns,
-            party system health, democracy quality indices.
-            """)
-            sparklines = make_indicator_sparklines(df_scores, "percolation", year_range)
-            if sparklines:
-                st.plotly_chart(sparklines, use_container_width=True)
+            st.markdown("**Percolation Layer**: medium-term institutional dynamics, measured here "
+                        "by Bundestag election results and the V-Dem Liberal Democracy Index.")
+            d_perc = _drill_frame(df_scores, "percolation", year_range)
+            fig = make_drill_panels(d_perc, _drill_keys(d_perc, False), "normalized_score", "percolation")
+            if fig is None:
+                st.info("No data for the selected years.")
             else:
-                st.info("No percolation data for the selected range.")
+                st.plotly_chart(fig, use_container_width=True)
+                st.caption("Rank 0–1 among Germany's own values since 1990; 1 = best year. For comparison: the index "
+                           "uses turnout as the share of voters, with the latest value within 4 years.")
+            d_lib = d_perc[d_perc["indicator_key"] == "vdem_liberal_democracy"]
+            if not d_lib.empty:
+                st.subheader("V-Dem Liberal Democracy: two ways to score")
+                fig_lib = go.Figure()
+                fig_lib.add_trace(go.Scatter(
+                    x=d_lib["year"], y=d_lib["raw_value"], mode="lines+markers",
+                    name="V-Dem value (used in the index)", line=dict(color=COLORS["percolation"], width=2),
+                    hovertemplate="%{x}: %{y:.3f}<extra>V-Dem value</extra>"))
+                fig_lib.add_trace(go.Scatter(
+                    x=d_lib["year"], y=d_lib["normalized_score"], mode="lines+markers",
+                    name="Rank against Germany since 1990 (comparison)",
+                    line=dict(color="#888888", width=2, dash="dot"),
+                    hovertemplate="%{x}: %{y:.3f}<extra>rank score</extra>"))
+                fig_lib.update_layout(height=340, template="plotly_white",
+                                      yaxis=dict(range=[-0.05, 1.05], title="0–1"),
+                                      legend=dict(orientation="h", yanchor="top", y=-0.12, xanchor="left", x=0),
+                                      margin=dict(t=30, b=30))
+                st.plotly_chart(fig_lib, use_container_width=True)
+                st.caption(VDEM_NOTE)
+            fig = make_drill_panels(d_perc, _drill_keys(d_perc, True), "raw_value", "percolation")
+            if fig is not None:
+                st.subheader("Neutral, not part of the index")
+                st.plotly_chart(fig, use_container_width=True)
+            if not d_perc.empty:
+                st.caption("Bundestag elections, Germany: Die Bundeswahlleiterin, Wiesbaden (dl-de/by-2-0).")
+                st.caption("V-Dem Liberal Democracy Index: Coppedge et al. 2026, V-Dem Country-Year Dataset v16, doi:10.23696/vdemds26 (CC BY-SA 4.0). Percolation scores for Germany include V-Dem data "
+                           "and are shared under CC BY-SA 4.0.")
 
         with tab_surf:
-            st.markdown("""
-            **Surface Layer** — Fast-moving signals: protests, demonstrations,
-            political events (daily/weekly).
-            """)
-            sparklines = make_indicator_sparklines(df_scores, "surface", year_range)
-            if sparklines:
-                st.plotly_chart(sparklines, use_container_width=True)
+            st.markdown("**Surface Layer**: fast-moving signals such as protests, demonstrations "
+                        "and political events.")
+            d_surf = _drill_frame(df_scores, "surface", year_range)
+            fig = make_drill_panels(d_surf, _drill_keys(d_surf, False), "normalized_score", "surface")
+            if fig is not None:
+                st.plotly_chart(fig, use_container_width=True)
             else:
-                st.warning("⏳ Surface layer data not yet available (ACLED API access pending).")
+                st.info("Not measured yet. This layer needs protest and event data (ACLED). "
+                        "The resilience index currently uses the deep and percolation layers.")
 
     # ══════════════════════════════════════════════════════════════════════
     # PAGE: ELECTION DYNAMICS
     # ══════════════════════════════════════════════════════════════════════
     elif page == "🗳️ Election Dynamics":
         st.markdown("# 🗳️ Bundestag Election Dynamics")
-        st.markdown("Voter engagement, party system fragmentation, and extremist vote trends.")
+        st.markdown("Turnout, party system fragmentation and the AfD second-vote share "
+                    "in Bundestag elections.")
 
         df_elections = load_election_data()
         fig = make_election_chart(df_elections, year_range)
         st.plotly_chart(fig, use_container_width=True)
+        if not df_elections.empty:
+            st.caption("Germany, second votes. The AfD was founded in 2013. Party fragmentation: "
+                       "effective number of parties (Laakso–Taagepera) from second votes, computed "
+                       "from the main parties with all others counted as one, so it is slightly low. "
+                       "2021: result of 26 September 2021; after the partial repeat election in "
+                       "Berlin (11 February 2024) the official national turnout is 76.4 %.")
+            st.caption("Bundestag elections: Die Bundeswahlleiterin, Wiesbaden (dl-de/by-2-0).")
 
-        # ── Key takeaways ─────────────────────────────────────────────────
+        # ── Key takeaways (apply_civic_pages: elections) ─────────────────
         if not df_elections.empty:
             st.divider()
             st.subheader("📊 Key Observations")
 
-            latest_year = pd.to_datetime(df_elections["observed_date"]).dt.year.max()
-            latest = df_elections[
-                pd.to_datetime(df_elections["observed_date"]).dt.year == latest_year
-            ]
+            df_e = df_elections.copy()
+            df_e["year"] = pd.to_datetime(df_e["observed_date"]).dt.year
+            years = sorted(df_e["year"].unique())
+            latest_year = years[-1]
+            prev_year = years[-2] if len(years) > 1 else None
 
             c1, c2, c3 = st.columns(3)
 
-            for key, col, label, fmt in [
-                ("voter_turnout", c1, "Turnout", "{:.1f}%"),
-                ("party_fragmentation", c2, "ENPP", "{:.2f}"),
-                ("extremist_vote_share", c3, "Extremist Share", "{:.1f}%"),
+            for key, col, label, fmt, digits, unit, colour in [
+                ("voter_turnout", c1, "Turnout", "{:.1f}%", 1, " pp", "normal"),
+                ("party_fragmentation", c2, "ENPP", "{:.2f}", 2, "", "off"),
+                ("extremist_vote_share", c3, "AfD Share", "{:.1f}%", 1, " pp", "off"),
             ]:
-                row = latest[latest["indicator_key"] == key]
-                if not row.empty:
-                    val = row.iloc[0]["value"]
-                    with col:
-                        st.metric(f"{label} ({latest_year})", fmt.format(val))
+                now = df_e[(df_e["indicator_key"] == key) & (df_e["year"] == latest_year)]
+                if now.empty:
+                    continue
+                val = float(now.iloc[0]["value"])
+                before = df_e[(df_e["indicator_key"] == key) & (df_e["year"] == prev_year)]
+                delta = (f"{val - float(before.iloc[0]['value']):+.{digits}f}{unit} vs {prev_year}"
+                         if not before.empty else None)
+                with col:
+                    st.metric(f"{label} ({latest_year})", fmt.format(val), delta, delta_color=colour)
 
     # ══════════════════════════════════════════════════════════════════════
     # PAGE: V-DEM INDICES
@@ -1274,13 +1455,27 @@ def main():
     elif page == "📈 V-Dem Indices":
         st.markdown("# 📈 V-Dem Democracy Indices")
         st.markdown("""
-        The [Varieties of Democracy (V-Dem)](https://v-dem.net/) project provides
-        six composite indices measuring different dimensions of democratic quality.
-        All indices range from 0 (least democratic) to 1 (most democratic).
+        Five democracy indices and one component index from the
+        [Varieties of Democracy (V-Dem)](https://v-dem.net/) dataset for Germany,
+        from 0 (low) to 1 (high). Liberal Democracy is part of the percolation layer of Germany's
+        resilience index, with its own V-Dem value; the other five are shown for context. The Overview
+        and the Layer Drill-Down also show the result with V-Dem ranked against Germany's own values
+        since 1990.
         """)
 
-        fig = make_vdem_chart(df_scores, year_range)
-        st.plotly_chart(fig, use_container_width=True)
+        # apply_civic_pages: vdem page - message without data; chart, interval, credit with data
+        has_vdem = (not df_scores.empty
+                    and bool(df_scores["indicator_key"].str.startswith("vdem_").any()))
+        if not has_vdem:
+            st.info("V-Dem data is not loaded yet.")  # apply_civic_pages: vdem in index
+        else:
+            fig = make_vdem_chart(df_scores, year_range)
+            if fig is None:
+                st.info("No data for the selected years.")
+            else:
+                st.plotly_chart(fig, use_container_width=True)
+                st.caption("Hover: the index value and, in brackets, V-Dem's uncertainty interval.")
+                st.caption("Data: Coppedge et al. 2026, V-Dem Country-Year Dataset v16, Varieties of Democracy (V-Dem) Project, doi:10.23696/vdemds26; Pemstein et al. 2026, The V-Dem Measurement Model, V-Dem Working Paper 21 (11th ed.). Licence CC BY-SA 4.0; this chart is shared under CC BY-SA 4.0.")
 
         # ── Dimension descriptions ────────────────────────────────────────
         with st.expander("📖 Index Descriptions"):
@@ -1292,7 +1487,10 @@ def main():
             | **Participatory** | Civil society engagement, direct democracy mechanisms |
             | **Deliberative** | Reasoned public debate, justified policy positions |
             | **Egalitarian** | Equal access to power across social groups |
-            | **Press Freedom** | Media independence, access to alternative information |
+            | **Freedom of Expression and Alternative Information** | Media independence, access to alternative information |
+
+            Liberal, participatory, deliberative and egalitarian democracy each build on the
+            electoral democracy index.
             """)
 
     # ══════════════════════════════════════════════════════════════════════
