@@ -116,6 +116,7 @@ def extract_all_data() -> dict:
                 ON edm.indicator_key = i.indicator_key
             LEFT JOIN dri.data_sources ds ON ds.id = i.source_id
             LEFT JOIN dri.observations o ON o.indicator_id = i.id
+                AND o.region_id IN (SELECT id FROM dri.regions WHERE level = 'kreis')
             WHERE i.layer = 'elasticity' AND {PUBLISHED}
             GROUP BY i.indicator_key, i.name, i.direction, i.layer,
                      edm.dimension, ds.source_key
@@ -194,6 +195,7 @@ def extract_all_data() -> dict:
                 ON edm.indicator_key = i.indicator_key
             WHERE i.layer = 'elasticity' AND {PUBLISHED}
               AND ns.normalization = 'rank'
+              AND ns.region_id IN (SELECT id FROM dri.regions WHERE level = 'kreis')
         """, conn)
 
         # 6. Dimension-level completeness per Kreis
