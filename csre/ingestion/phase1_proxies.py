@@ -57,7 +57,7 @@ PROXY_MAP = {
     ),
     "inkar_physician_density": (
         "ce_physician_density", "norm_renego", "positive",
-        "Physicians per 100k (public service infrastructure proxy)"
+        "GPs per 10,000 inhabitants (public service infrastructure proxy)"
     ),
 }
 

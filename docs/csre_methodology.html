@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8">
-<title>CSRE Methodology Overview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSRE – How the indices are calculated</title>
 <style>
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
        max-width: 960px; margin: 0 auto; padding: 30px 20px; color: #1B1B2F;
@@ -25,163 +26,118 @@ code { background: #f0f0f0; padding: 2px 5px; border-radius: 3px; font-size: 13p
 </style>
 </head><body>
 
-<h1>CSRE Methodology Overview</h1>
-<p><em>Civic Society Resilience &amp; Elasticity — Framework, Models, and Rationale</em></p>
-<p style="font-size:13px; color:#666;">Working document · February 2026 · CSRE Platform v5</p>
+<h1>CSRE – How the indices are calculated</h1>
+<p><em>Civic Society Resilience and Elasticity · Germany · working prototype</em></p>
+<p class="ref">As of 21 December 2026. Replaces the version of February 2026. Website:
+<a href="https://csre.ubec.network/">csre.ubec.network</a> · Code:
+<a href="https://github.com/ubeccommon/Civic_Elasticity">github.com/ubeccommon/Civic_Elasticity</a></p>
 
-<!-- ============================================================ -->
-<h2>1. The Problem: Why Structural Indicators Miss Bounce-Back</h2>
+<h2>1. The question</h2>
+<p>Croissant and Lott (2025) studied 103 democracies from 2000 to 2023. Countries with a higher resilience capacity were less likely
+to slide into autocratization, and less likely to break down once it had begun. For the third stage, the recovery
+afterwards ("bounce-back"), they found no relation to the same indicators. They leave open whether this is due to the
+measurement or whether the two things are unrelated.</p>
+<p>CSRE starts from this open question. Its working hypothesis is that recovery depends on <strong>civic elasticity</strong>: the
+ability of a society to change under stress and to find new forms of living together afterwards. The platform collects open
+data to make this idea measurable for the 400 German districts (Kreise). The hypothesis has not been tested yet.</p>
 
-<p>Croissant &amp; Lott (2025) demonstrate across 103 democracies that structural resilience capacity — macro-institutional features, political actors, civic culture, political community — predicts a system's ability to <em>resist</em> democratic backsliding. Their striking null finding: these same capacities do <strong>not</strong> predict <em>bounce-back</em>, the recovery of democratic quality after a period of regression.</p>
-
-<p>The CSRE framework proposes an explanation: structural indicators measure civic <em>robustness</em> (static stock) but miss civic <em>elasticity</em> (dynamic flow). A society with dense civic organizations (high robustness) may still fail to recover if those organizations cannot reconstitute after disruption (low elasticity). The conditions enabling resistance and recovery operate through fundamentally different mechanisms.</p>
-
-<!-- ============================================================ -->
 <h2>2. The Aquifer Model</h2>
-
-<p>Governance dynamics operate across multiple temporal scales simultaneously. The Aquifer Model structures this insight into a layered analytical framework, adapted from hydrological systems science:</p>
-
+<p>The model sorts indicators by how fast they change, like water that seeps from the surface into the ground. It is a way of
+ordering the data, not a physical law of society.</p>
 <table>
-<tr><th>Layer</th><th>Temporal Scale</th><th>Indicators</th><th>Analogy</th></tr>
-<tr><td><strong>🌊 Surface</strong></td><td>Days–weeks</td><td>Protests, hate crimes, sentiment shifts (ACLED)</td><td>Surface runoff</td></tr>
-<tr><td><strong>💧 Percolation</strong></td><td>Months–years</td><td>Voter turnout trends, party fragmentation, V-Dem indices</td><td>Infiltration zone</td></tr>
-<tr><td><strong>🪨 Deep Aquifer</strong></td><td>Years–decades</td><td>Gini inequality, demographics, education, welfare dependency</td><td>Groundwater</td></tr>
-<tr><td><strong>🔄 Elasticity</strong></td><td>Cross-cutting</td><td>CEI dimensions (see §3) — observed through trajectory changes</td><td>Soil permeability</td></tr>
+<tr><th>Layer</th><th>Changes within</th><th>Used today</th></tr>
+<tr><td><strong>Surface</strong></td><td>Days to weeks</td><td>Not measured yet (planned: protests and events)</td></tr>
+<tr><td><strong>Percolation</strong></td><td>Months to years</td><td>Turnout in Bundestag elections; for Germany also the V-Dem Liberal Democracy Index</td></tr>
+<tr><td><strong>Deep aquifer</strong></td><td>Years to decades</td><td>For Germany the Gini coefficient; for the Kreise social and economic indicators from INKAR</td></tr>
+<tr><td><strong>Elasticity</strong></td><td>Across all layers</td><td>Civic Elasticity Index (CEI)</td></tr>
 </table>
 
-<p>This is not merely a metaphor. It structures the database schema (indicators classified by layer), the scoring pipeline (layer indices computed independently before aggregation), the visualization (stacked temporal layers), and the analytical approach (cross-layer lead-lag analysis).</p>
-
-<div class="note">
-<strong>Why hydrology?</strong> Darcy's law, Ohm's law, Fourier's law, and Fick's law are all instances of the same mathematical structure: <em>flux = conductivity × gradient</em>. We use the mathematical homology, not the physical system. The relationship between civic pressure and governance outcomes follows the same flux–gradient structure as water through porous media.
-</div>
-
-<!-- ============================================================ -->
 <h2>3. Civic Elasticity Index (CEI)</h2>
-
-<p>Drawing from materials science (elasticity = ability to return to shape after deformation), civic elasticity measures a society's capacity to deform under stress without permanent rupture and reconstitute when pressures are relieved.</p>
-
+<p>The CEI compares the 400 Kreise with each other. It uses nine indicators that are measured for every Kreis.</p>
 <table>
-<tr><th>Dimension</th><th>Definition</th><th>Primary Indicators</th></tr>
-<tr><td><strong>Associational Regeneration</strong></td>
-    <td>Ability of civic organizations to reconstitute after disruption</td>
-    <td>Vereinsregister density, births, net rate, thematic diversity</td></tr>
-<tr><td><strong>Bridging Capital</strong></td>
-    <td>Inter-group connections enabling collective action across cleavages</td>
-    <td>Unemployment rate (inv.), SGB II rate (inv.), migration balance, broadband</td></tr>
-<tr><td><strong>Normative Renegotiation</strong></td>
-    <td>Society's ability to renegotiate governance norms through deliberation</td>
-    <td>Voter turnout (Kreis-level), broadband penetration, citizen initiative rates</td></tr>
+<tr><th>Dimension</th><th>Idea</th><th>Indicators today</th></tr>
+<tr><td><strong>Associational Regeneration</strong></td><td>Can civic life rebuild itself after a disruption?</td>
+    <td>GDP per capita, population density, unemployment rate (lower is better)</td></tr>
+<tr><td><strong>Bridging Capital</strong></td><td>Are there connections between different groups?</td>
+    <td>People receiving basic income support (SGB II) and child poverty (lower is better), net migration within Germany</td></tr>
+<tr><td><strong>Normative Renegotiation</strong></td><td>Can a society discuss and renew its rules?</td>
+    <td>Broadband of at least 50 Mbit/s, general practitioners per 10,000 inhabitants, turnout in Bundestag elections</td></tr>
 </table>
-
-<p>The composite CEI is computed as: <code>CEI = w₁ × AR + w₂ × BC + w₃ × NR</code> where <code>w₁ + w₂ + w₃ = 1</code>. Default: equal weights (⅓ each). All indicators are normalized to 0–1 via min-max across Kreise within each year, with polarity correction (higher always indicates greater elasticity).</p>
-
-<div class="note">
-<strong>Regime-neutral framing.</strong> The CEI asks whether a society <em>can</em> regenerate collective action capacity regardless of the political direction of recovery. This accommodates Collier et al.'s (2025) insight that resilience in the 2020s is politically contested — invoked to justify state action, make legitimacy claims, and mobilize demands across the political spectrum.
-</div>
-
-<!-- ============================================================ -->
-<h2>4. The Decision Support System</h2>
-
-<h3>4.1 Why Bistable Reaction-Diffusion?</h3>
-
-<p>The DSS needed a model that captures three empirical properties of civic dynamics at the Kreis level:</p>
-
+<p><strong>Calculation</strong></p>
 <ol>
-<li><strong>Bistability</strong> — Districts appear to cluster around two modes: those with robust civic engagement (high θ) and those in civic desertification (low θ), with relatively few in between. This suggests two stable attractors, not a single equilibrium.</li>
-<li><strong>Spatial coupling</strong> — Neighboring Kreise show correlated civic trajectories (Moran's I ≈ 0.8 in the data), indicating that civic dynamics in one district affect its neighbors through shared infrastructure, labor markets, and institutional spillovers.</li>
-<li><strong>Tipping points</strong> — Some districts show abrupt transitions from engagement to disengagement (or vice versa), consistent with crossing an unstable threshold rather than gradual decline.</li>
+<li>For each indicator, the Kreise are ranked within the same year. The rank becomes a score from 0 to 1; 1 is best for elasticity.
+For "lower is better" the score is turned round.</li>
+<li>Each Kreis counts with its latest value of each indicator.</li>
+<li>The score of a dimension is the mean of its three indicators.</li>
+<li>The CEI is the mean of the three dimensions, each with the same weight.</li>
 </ol>
+<div class="eq">score = PERCENT_RANK within year (1 − PERCENT_RANK if lower is better)<br>
+CEI = (Associational Regeneration + Bridging Capital + Normative Renegotiation) / 3</div>
+<div class="note">A CEI of 0.6 is not a grade. It says how a Kreis stands compared with the others. If all Kreise improved in the same
+way, the CEI would stay the same.</div>
+<p>The <strong>yearly CEI</strong> on the page "Elasticity Trends" is calculated differently so that years can be compared: it uses the eight INKAR
+indicators without turnout and ranks all Kreis-years 2014–2023 together.</p>
 
-<p>The <strong>bistable reaction-diffusion equation</strong> (Allen-Cahn / Nagumo class) is the canonical mathematical framework for systems with exactly these properties. It has been extensively studied in physics, ecology, and epidemiology, with well-understood analytical properties including traveling wave solutions and spreading-extinction thresholds.</p>
-
-<h3>4.2 The Equation</h3>
-
-<div class="eq">
-∂θ/∂t = D · K(θ) · L·θ  +  f(θ; θ_crit, θ_r, θ_s)  +  S(t)<br><br>
-         <span style="color:#2D6A4F">diffusion</span>           <span style="color:#3D85C6">reaction (local dynamics)</span>     <span style="color:#E07A5F">shocks (scenarios)</span>
-</div>
-
+<h2>4. Resilience index for Germany</h2>
+<p>Here each indicator counts with its own value on a scale from 0 to 1, not with a rank.</p>
 <table>
-<tr><th>Term</th><th>Symbol</th><th>Meaning</th></tr>
-<tr><td>Civic saturation</td><td>θ(i,t) ∈ [0,1]</td><td>Overall civic capacity of Kreis <em>i</em> at time <em>t</em>, derived from the DRI</td></tr>
-<tr><td>Diffusion coefficient</td><td>D</td><td>How strongly civic dynamics in one Kreis affect its neighbors</td></tr>
-<tr><td>Van Genuchten conductivity</td><td>K(θ)</td><td>Saturation-dependent: depleted regions transmit signals poorly</td></tr>
-<tr><td>Graph Laplacian</td><td>L</td><td>Spatial coupling matrix from PostGIS Kreis adjacency</td></tr>
-<tr><td>Bistable reaction</td><td>f(θ) = r·(θ−θ_r)·(θ_s−θ)·(θ−θ_crit)</td><td>Two stable attractors (θ_r, θ_s) with unstable tipping point (θ_crit)</td></tr>
-<tr><td>Scenario interventions</td><td>S(t)</td><td>Policy shocks: civic investment, austerity, connectivity changes</td></tr>
+<tr><th>Indicator</th><th>Layer</th><th>Counts as</th></tr>
+<tr><td>Turnout in Bundestag elections</td><td>Percolation</td><td>Share of voters</td></tr>
+<tr><td>V-Dem Liberal Democracy Index</td><td>Percolation</td><td>V-Dem's own value from 0 to 1</td></tr>
+<tr><td>Gini coefficient (income inequality)</td><td>Deep aquifer</td><td>1 − Gini / 100</td></tr>
 </table>
+<p>A layer is the mean of its indicators. The planned weights are 40 % percolation, 40 % deep aquifer and 20 % surface. As long as the
+surface layer is not measured, the other two count equally. An indicator counts with its latest value from the last four
+years. The Overview page shows the calculation with the current numbers.</p>
+<p>For the 400 Kreise, the resilience index is the mean rank score of INKAR indicators in the deep layer. All of these are also part of
+the CEI, so the two indices of a Kreis are closely related (r = 0.87) and must not be read as independent results.</p>
 
-<h3>4.3 Key Outputs</h3>
+<h2>5. What the indices do not say</h2>
+<ul>
+<li><strong>Conditions, not civic life itself.</strong> Eight of the nine CEI indicators describe social and economic conditions. Only turnout
+measures participation directly. Data on associations are being corrected; data on volunteering, citizens' initiatives and local media
+exist only for the Länder. None of them is in the published CEI.</li>
+<li><strong>The dimensions are summaries.</strong> The indicators of Normative Renegotiation do not vary together (Cronbach's α = −0.20), those of
+Associational Regeneration hardly do (0.18). In Bridging Capital (0.74), basic income support and child poverty measure almost
+the same thing (rank correlation 0.98).</li>
+<li><strong>No causes.</strong> A low value shows a difference between Kreise, not the reason for it.</li>
+<li><strong>Party results do not count.</strong> The second-vote share of the AfD and party fragmentation are shown for context and are in no index.
+The CEI asks whether a society can renew itself, not in which political direction.</li>
+<li><strong>Democratic quality.</strong> The CEI does not measure it. The index for Germany does, because it includes V-Dem.</li>
+</ul>
 
-<p><strong>Traveling wave speed</strong> — The theoretical speed of the front between recovery and depletion:</p>
-<div class="eq">c = √(D·r/2) · (θ_s + θ_r − 2·θ_crit)</div>
-<p>When c &gt; 0, recovery is spreading. When c &lt; 0, depletion is advancing. The <strong>Maxwell point</strong> is the θ_crit at which c = 0 — the system is perfectly balanced.</p>
+<h2>6. Forecast model (exploratory)</h2>
+<p>The decision support system describes civic capacity θ of each Kreis with a bistable reaction-diffusion equation:</p>
+<div class="eq">∂θ/∂t = D · K(θ) · L·θ + r·(θ − θ_r)·(θ_s − θ)·(θ − θ_crit) + S(t)</div>
+<p>It assumes two stable states, one with high and one with low civic capacity, a tipping point θ_crit between them, and an
+influence of neighbouring Kreise (L). S(t) stands for measures and shocks. K(θ) is taken from soil physics: a Kreis with little
+capacity passes on little.</p>
+<div class="warn">These are assumptions, not findings. The model has not been checked against observed developments. Its results
+compare scenarios under these assumptions; they are not predictions. The pages are in preparation.</div>
 
-<p><strong>Spreading-extinction threshold</strong> — The minimum number of simultaneously depleted Kreise needed to trigger a self-sustaining depletion wave: <code>N_crit ~ π · (D/r) / (θ_crit − θ_mid)²</code>.</p>
-
-<p><strong>Scenario comparison</strong> — Each scenario modifies a model parameter to simulate a policy direction, then forecasts the full 400-Kreis trajectory.</p>
-
+<h2>7. Data and licences</h2>
 <table>
-<tr><th>Scenario</th><th>Mechanism</th><th>Policy interpretation</th></tr>
-<tr><td>Baseline</td><td>No parameter change</td><td>Current trajectory continues</td></tr>
-<tr><td>Civic investment</td><td>θ_crit reduced by 0.10</td><td>Civic infrastructure funding lowers the bar for sustained engagement</td></tr>
-<tr><td>Austerity</td><td>θ_crit raised by 0.05</td><td>Cuts make communities more fragile, easier to tip into depletion</td></tr>
-<tr><td>Connectivity boost</td><td>D doubled</td><td>Regional networks, cross-district programs, transport investment</td></tr>
+<tr><th>Source</th><th>Used for</th><th>Licence</th></tr>
+<tr><td>INKAR 2025, BBSR Bonn</td><td>Eight indicators per Kreis</td><td>dl-de/by-2-0</td></tr>
+<tr><td>Die Bundeswahlleiterin, Wiesbaden</td><td>Turnout; AfD share and party fragmentation as context</td><td>dl-de/by-2-0</td></tr>
+<tr><td>Eurostat, ilc_di12</td><td>Gini coefficient</td><td>CC BY 4.0</td></tr>
+<tr><td>V-Dem Country-Year Dataset v16</td><td>Democracy indices for Germany</td><td>CC BY-SA 4.0</td></tr>
+<tr><td>© GeoBasis-DE / BKG (2026), VG250</td><td>Boundaries</td><td>dl-de/by-2-0</td></tr>
 </table>
+<p>The page "Data Inventory" lists all indicators with their years, including those that are not in an index. The nine CEI
+indicators and the CEI can be downloaded there. CSRE's own results: CC BY 4.0; national values that include V-Dem: CC BY-SA 4.0.</p>
 
-<h3>4.4 The Aquifer Connection: Van Genuchten Conductivity</h3>
+<h2>8. Checking the results</h2>
+<p>The code is public under the MIT licence. On 21 December 2026 the published CEI and Germany's index were calculated again from an
+empty database with this code, using the data published on the website, and gave the same results. The validation report lists 31 checks of the CEI: no data errors, two findings (section 5).</p>
 
-<p>The model uses a saturation-dependent diffusion coefficient K(θ) from the van Genuchten soil-water characteristic curve. This creates a critical nonlinearity: <strong>depleted regions transmit civic signals poorly</strong>. A Kreis in the depletion trap cannot easily be rescued by its neighbors because its institutional channels have degraded. This mirrors the hydrological observation that dry soil transmits water much less effectively than wet soil.</p>
-
-<div class="eq">
-K(θ) = K_s · √S_e · [1 − (1 − S_e^(1/m))^m]²<br>
-where  S_e = (θ − θ_r) / (θ_s − θ_r),  m = 1 − 1/n
-</div>
-
-<p>The parameter <code>n</code> (channel diversity) controls how sharply conductivity drops: higher n means more gradual degradation (diverse institutional channels provide redundancy), while lower n means a sudden conductivity collapse at a critical threshold.</p>
-
-<div class="warn">
-<strong>Model limitations.</strong> The calibrated D (≈ 0.001) is very low, indicating weak spatial coupling in the annual data. This may underestimate real coupling that operates on sub-annual timescales. The calibration uses sign-change detection in per-Kreis trajectories, which tends toward the mean in noisy data. A full PDE trajectory fitting with scipy.optimize would be more robust. Current forecasts should be interpreted as scenario <em>comparisons</em> rather than point <em>predictions</em>.
-</div>
-
-<!-- ============================================================ -->
-<h2>5. Data Architecture</h2>
-
-<p>All data is stored in a PostgreSQL/PostGIS database (<code>dri</code> schema) with ~400 Kreise, 17+ indicators, and time series spanning 1995–2024. Sources are exclusively open governmental data:</p>
-
-<table>
-<tr><th>Source</th><th>Coverage</th><th>Key Indicators</th></tr>
-<tr><td>INKAR (BBSR)</td><td>400 Kreise, 1995–2023</td><td>Unemployment, Gini, education, broadband, demographics</td></tr>
-<tr><td>Bundeswahlleiter</td><td>Kreise/Länder, BTW elections</td><td>Turnout, party vote shares, fragmentation, extremist share</td></tr>
-<tr><td>V-Dem Institute</td><td>National, 1990–2024</td><td>Democracy indices, press freedom, participatory environment</td></tr>
-<tr><td>ACLED</td><td>Events, 2020–present</td><td>Protests, political violence, demonstrations</td></tr>
-<tr><td>Eurostat</td><td>NUTS-1/2, 2000–2023</td><td>GDP, employment, demographic structure</td></tr>
-<tr><td>OffeneRegister</td><td>National registry</td><td>Vereinsregister density, births/deaths, thematic diversity</td></tr>
-</table>
-
-<!-- ============================================================ -->
-<h2>6. Platform Components</h2>
-
-<table>
-<tr><th>Component</th><th>Technology</th><th>Purpose</th></tr>
-<tr><td>Database</td><td>PostgreSQL 14 + PostGIS 3.4</td><td>Spatial data storage, indicator time series, DSS forecasts</td></tr>
-<tr><td>Ingestion pipeline</td><td>Python (<code>run_all.py</code>)</td><td>ETL from 10+ sources, normalization, composite scoring</td></tr>
-<tr><td>CSRE scoring</td><td>Python (<code>csre/run_csre.py</code>)</td><td>CEI computation, elasticity dimension scoring</td></tr>
-<tr><td>Decision Support</td><td>Python (<code>csre/dss/</code>)</td><td>Model calibration, scenario forecasting, wave analysis</td></tr>
-<tr><td>Dashboard</td><td>Streamlit + Plotly</td><td>Interactive visualization, choropleth maps, parameter exploration</td></tr>
-<tr><td>GIS export</td><td>PostGIS views</td><td>Direct connection from QGIS, MapServer, GeoServer</td></tr>
-</table>
-
-<!-- ============================================================ -->
-<h2>7. References</h2>
-
-<p class="ref">
-Croissant, A. &amp; Lott, L. (2025). Democratic resilience in the twenty-first century: Search for an analytical framework and explorative analysis. <em>Political Studies</em>.<br>
-Collier, S.J., Cox, S., Grove, K. &amp; O'Grady, N. (2025). Revisiting 'resilience': politics and state practices in a new conjuncture. <em>Geoforum</em>, 166, 104377.<br>
-Allen, S.M. &amp; Cahn, J.W. (1979). A microscopic theory for antiphase boundary motion. <em>Acta Metallurgica</em>, 27(6), 1085–1095.<br>
-Van Genuchten, M.T. (1980). A closed-form equation for predicting the hydraulic conductivity of unsaturated soils. <em>Soil Science Society of America Journal</em>, 44(5), 892–898.<br>
-Sivapalan, M. et al. (2012). Socio-hydrology: A new science of people and water. <em>Hydrological Processes</em>, 26(8), 1270–1276.<br>
-Di Baldassarre, G. et al. (2019). Sociohydrology: Scientific challenges in addressing the sustainable development goals. <em>Water Resources Research</em>, 55(8), 6327–6355.
-</p>
-
+<h2>References</h2>
+<p class="ref">Croissant, A., &amp; Lott, L. (2025). Democratic resilience in the twenty-first century: Search for an analytical framework and
+explorative analysis. <em>Political Studies</em>.</p>
+<p class="ref">Collier, S. J., Cox, S., Grove, K., &amp; O'Grady, N. (2025). Revisiting 'resilience': politics and state practices in a new
+conjuncture. <em>Geoforum</em>, 166, 104377. <a href="https://doi.org/10.1016/j.geoforum.2025.104377">doi:10.1016/j.geoforum.2025.104377</a></p>
+<p class="ref">Coppedge, M., et al. (2026). V-Dem Country-Year Dataset v16. Varieties of Democracy (V-Dem) Project.
+<a href="https://doi.org/10.23696/vdemds26">doi:10.23696/vdemds26</a></p>
+<p class="ref">Van Genuchten, M. T. (1980). A closed-form equation for predicting the hydraulic conductivity of unsaturated soils.
+<em>Soil Science Society of America Journal</em>, 44(5), 892–898.</p>
 </body></html>
