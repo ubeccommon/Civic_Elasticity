@@ -5,6 +5,7 @@ Uses the eight INKAR indicators of the CEI. Turnout is left out, because it exis
 election years. It differs from the CEI on the map in two ways: each indicator is ranked over
 all Kreis-years 2014-2023 together, so that years can be compared, and a year uses the latest
 value within four years. CEI = mean of the three dimension means, all three required.
+Values listed in dri.cei_exclusions keep their place in the ranking but do not count.
 
 Usage:
     python -m csre.models.cei_yearly
@@ -34,6 +35,8 @@ yrs AS (SELECT generate_series(2017, 2023) AS y),
 pick AS (        -- latest value of each indicator within the window
   SELECT DISTINCT ON (sc.region_id, yrs.y, sc.k) sc.region_id, yrs.y, sc.k, sc.dim, sc.s
     FROM yrs JOIN scored sc ON sc.y BETWEEN yrs.y - 3 AND yrs.y
+    JOIN dri.regions r ON r.id = sc.region_id
+   WHERE NOT EXISTS (SELECT 1 FROM dri.cei_exclusions x WHERE x.indicator_key = sc.k AND x.ags_code = r.ags_code)
    ORDER BY sc.region_id, yrs.y, sc.k, sc.y DESC),
 dims AS (SELECT region_id, y, dim, avg(s) AS ds, count(*) AS n FROM pick GROUP BY 1, 2, 3),
 cei AS (
