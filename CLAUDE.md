@@ -23,8 +23,9 @@ python -m csre.run_csre
 # CSRE individual phases
 python -m csre.run_csre --migrate          # Schema migration only
 python -m csre.run_csre --phase1           # Derive INKAR proxies
-python -m csre.run_csre --phase2           # Bundeswahlleiter turnout
+python -m csre.run_csre --phase2           # Bundestag elections per Kreis and Land
 python -m csre.run_csre --score            # Normalize + compute CEI
+python -m csre.run_csre --yearly           # Yearly CEI 2017-2023
 python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom CEI weights
 
 # DSS calibration + forecast
@@ -51,19 +52,20 @@ python -m csre.diagnose_cei_dimensions
 
 ### Database Schema (PostgreSQL + PostGIS)
 
-All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–006):
+All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–008):
 - **Core** (001): `regions`, `data_sources`, `indicators`, `observations`, `normalized_scores`, `layer_indices`
 - **Spatial views** (002–003): PostGIS geometry aggregation, materialized views (`mv_kreis_latest`, `mv_east_west`)
 - **CSRE** (004): `civic_elasticity_index`, `elasticity_dimension_map`, adds `'elasticity'` layer
 - **DSS** (005): `dss_model_params`, `dss_scenarios`, `dss_forecast_runs`, `dss_forecasts`
 - **Proxemics** (006): `proxemic_indicators`, `proxemic_diffusion_params`
+- **Published views** (008): `v_cei_kreis_only_3035` (website, WMS), `cei_kreis_yearly`, `resilience_vdem_compare`
 
 ### CSRE Five Phases
 
 | Phase | Module | What it does |
 |-------|--------|-------------|
 | 1 | `csre/ingestion/phase1_proxies.py` | Maps 8 INKAR indicators to elasticity proxies (no new sources) |
-| 2 | `csre/ingestion/bundeswahlleiter_kreis.py` | Kreis-level BTW turnout (fallback to local CSVs in `data/turnout/`) |
+| 2 | `csre/ingestion/bundeswahlleiter_kreis.py` | Turnout per Kreis; turnout, AfD share and fragmentation per Land, from `official_data/btw/` |
 | 3 | `csre/ingestion/vereinsregister.py` | Association registrations/dissolutions |
 | 4 | `csre/ingestion/freiwilligensurvey.py`, `buergerbegehren.py`, `local_media.py` | Volunteering, citizens' initiatives, media density |
 | 5 | `csre/ingestion/osm_proxemics.py` | OSM/Overpass civic venue accessibility (~4.5h full run; use local Overpass mirror for bulk) |

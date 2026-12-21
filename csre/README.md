@@ -56,7 +56,7 @@ pip install scipy --break-system-packages
 python -m csre.run_csre                     # Full pipeline
 python -m csre.run_csre --migrate           # Schema migration only
 python -m csre.run_csre --phase1            # Derive INKAR proxies
-python -m csre.run_csre --phase2            # Bundeswahlleiter turnout
+python -m csre.run_csre --phase2            # Bundestag elections per Kreis and Land
 python -m csre.run_csre --score             # Normalize + compute CEI
 python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom weights
 ```
@@ -95,8 +95,8 @@ Maps existing INKAR observations to elasticity-layer indicators:
 
 ### Phase 2: Bundeswahlleiter Turnout
 
-Downloads Kreis-level Bundestag election turnout (BTW 2017, 2021, 2025).
-Falls back to manual CSVs in `data/turnout/` if download URLs change.
+Turnout per Kreis, and turnout, AfD share and party fragmentation per Land, for the Bundestag elections of
+2017, 2021 and 2025, from the official files in `official_data/btw/`.
 
 ### Scoring
 
