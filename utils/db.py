@@ -36,8 +36,9 @@ def get_cursor(dict_cursor=False):
 
 def execute_sql_file(filepath: str):
     """Execute a .sql file against the database."""
-    with open(filepath, "r") as f:
-        sql = f.read()
+    with open(filepath, "r", encoding="utf-8") as f:
+        # psql commands such as \echo are not SQL; psycopg2 cannot run them
+        sql = "".join(line for line in f if not line.lstrip().startswith("\\"))
     with get_connection() as conn:
         cur = conn.cursor()
         cur.execute(sql)
@@ -139,7 +140,7 @@ def upsert_observations(rows: list[dict]):
             for r in rows
         ]
         execute_values(cur, sql, values)
-        count = cur.rowcount
+        count = len(values)      # cur.rowcount only counts the last batch of 100
         conn.commit()
         cur.close()
         return count
