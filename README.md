@@ -101,6 +101,7 @@ the website: the code gives this fingerprint, the published yearly CEI and 75.4 
 Normative Renegotiation (broadband, general practitioners, turnout) do not vary together (Cronbach's α −0.20), and
 those of Associational Regeneration hardly do (0.18). In Bridging Capital (0.74), basic income support and child poverty
 are almost the same measure (rank correlation 0.98). The dimension scores are summaries of different conditions.
+Full report of 21.12.2026: `docs/validation/cei_report_2026-12-21.html`.
 
 ## Licence
 
