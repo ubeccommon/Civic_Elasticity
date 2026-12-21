@@ -106,16 +106,23 @@ def load_cross_section(conn):
 
 
 # ── Rank-normalise CEI per year ───────────────────────────────
-def build_yearly_cei(raw_obs):
-    def _rank(g):
-        g = g.copy()
-        n = len(g)
-        g["norm_score"] = (g["value"].rank(method="average", na_option="keep") / n
-                           if n > 1 else 0.5)
-        return g
+def load_dim_map(conn):
+    """Indicator -> CEI dimension as the pipeline uses it (apply_civic_step3: edafix)."""
+    try:
+        df = pd.read_sql("SELECT indicator_key, dimension FROM dri.elasticity_dimension_map", conn)
+        return dict(zip(df["indicator_key"], df["dimension"]))
+    except Exception as e:
+        print(f"  dimension map from the database not available ({e}); using DIM_MAP")
+        return {}
 
-    normed = raw_obs.dropna(subset=["value"]).groupby(
-        ["indicator_key","year"], group_keys=False).apply(_rank)
+
+def build_yearly_cei(raw_obs):
+    # apply_civic_step3: edafix - pandas 3 no longer passes the grouping
+    # columns to groupby().apply(); same ranks computed with transform()
+    normed = raw_obs.dropna(subset=["value"]).copy()
+    grp = normed.groupby(["indicator_key", "year"])["value"]
+    n = grp.transform("size")
+    normed["norm_score"] = (grp.rank(method="average") / n).where(n > 1, 0.5)
     normed["dim"] = normed["indicator_key"].map(IND_TO_DIM)
 
     dim_scores = (
@@ -126,10 +133,7 @@ def build_yearly_cei(raw_obs):
 
     yearly = (
         dim_scores.groupby(["ags_code","year"])
-        .apply(lambda g: pd.Series({
-            "cei_score": g["norm_score"].mean(),
-            "n_dims":    g["dim"].nunique(),
-        }), include_groups=False)
+        .agg(cei_score=("norm_score", "mean"), n_dims=("dim", "nunique"))
         .reset_index()
     )
     return yearly[yearly["n_dims"] >= 2].copy()
@@ -353,8 +357,13 @@ def populate_workstream_d(conn, cross, yearly, turnout_df, dry_run=False):
                 "cei_quartile":  int(quartiles[ags]),
             })
 
-    recdf = pd.DataFrame(records)
-    print(f"  {len(recdf)} recovery records across {recdf['crisis'].nunique()} crises")
+    recdf = pd.DataFrame(records, columns=["ags_code", "crisis", "btw_pre_year", "btw_post_year",
+                                           "turnout_pre", "turnout_post", "delta_turnout",
+                                           "pre_cei", "cei_quartile"])
+    recdf = recdf.astype({"turnout_pre": float, "turnout_post": float,
+                          "delta_turnout": float, "pre_cei": float})
+    print(f"  {len(recdf)} recovery records across {recdf['crisis'].nunique()} crises"
+          + ("  (no Kreis-level turnout in the database)" if recdf.empty else ""))
 
     if not dry_run:
         with conn.cursor() as cur:
@@ -441,7 +450,8 @@ def populate_phase3(conn, cross, recdf, dry_run=False):
                  bool(r.ws_a_flag), bool(r.ws_b_flag),
                  bool(r.ws_c_flag), bool(r.ws_d_flag),
                  r.recovery_crisis, r.delta_turnout,
-                 r.priority_label, bool(r.east_flag))
+                 (r.priority_label if isinstance(r.priority_label, str) else None),
+                 bool(r.east_flag))
                 for r in df.itertuples()
             ]
             cur.executemany("""
@@ -479,6 +489,11 @@ def main():
 
     with get_connection() as conn:
         print("\nLoading source data from database...")
+        dim_map = load_dim_map(conn)
+        if dim_map:
+            IND_TO_DIM.clear()
+            IND_TO_DIM.update(dim_map)
+            print(f"  Dimension map:     {len(dim_map)} indicators (dri.elasticity_dimension_map)")
         raw_obs   = load_raw_obs(conn)
         turnout   = load_turnout(conn)
         cross     = load_cross_section(conn)

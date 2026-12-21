@@ -131,7 +131,7 @@ def ingest_vdem():
                 obs = {
                     "indicator_id": indicator_id,
                     "region_id": national_region_id,
-                    "observed_date": date(year, 1, 1),
+                    "observed_date": date(year, 12, 31),  # apply_civic_pages: vdem index - V-Dem values describe the year
                     "period_type": "annual",
                     "value": float(value),
                     "raw_metadata": {

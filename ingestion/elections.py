@@ -55,7 +55,7 @@ BUNDESTAG_ELECTIONS = [
     }),
     (2025, "2025-02-23", 82.5, {
         "CDU/CSU": 28.5, "SPD": 16.4, "FDP": 4.3, "Grüne": 11.6,
-        "Linke": 1.8, "AfD": 20.8, "BSW": 4.97, "Sonstige": 11.13,
+        "Linke": 8.8, "AfD": 20.8, "BSW": 4.98, "Sonstige": 4.62,  # apply_civic_pages: btw2025 (final result)
     }),
 ]
 
@@ -157,9 +157,9 @@ def ingest_election_data():
         extremist_id = get_or_create_indicator("extremist_vote_share", {
             "layer": "percolation",
             "source": "bundeswahlleiter",
-            "description": "Vote share of radical right parties",
+            "description": "AfD second-vote share",
             "unit": "percent",
-            "direction": "negative",
+            "direction": "neutral",  # apply_civic1: context only
             "frequency": "per_election",
         })
 

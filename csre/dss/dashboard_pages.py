@@ -104,7 +104,9 @@ def _load_model_params(_run_query):
 def _load_kreis_geojson(_run_query):
     """Kreis geometries as GeoJSON for Plotly choropleth."""
     df = _run_query("""
-        SELECT r.ags_code, r.name, ST_AsGeoJSON(r.geom) AS geometry
+        SELECT r.ags_code, r.name,
+               -- apply_civic_pages: geometry - simplified to ~200 m for the browser
+               ST_AsGeoJSON(ST_SimplifyPreserveTopology(r.geom, 0.002), 4) AS geometry
         FROM dri.regions r
         WHERE r.level = 'kreis' AND r.geom IS NOT NULL
     """)

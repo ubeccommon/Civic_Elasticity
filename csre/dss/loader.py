@@ -504,3 +504,18 @@ def _make_json_safe(obj):
     elif callable(obj):
         return "<callable>"
     return obj
+
+
+# apply_civic_step2: adjacency cache
+# The Kreis adjacency is the same for every year; without this it was computed
+# once per year (ST_Intersection on detailed boundaries, minutes each time).
+_load_adjacency_uncached = _load_adjacency
+_ADJACENCY_CACHE = {}
+
+
+def _load_adjacency(conn, ags_index):
+    key = tuple(ags_index or ())
+    if key not in _ADJACENCY_CACHE:
+        _ADJACENCY_CACHE[key] = _load_adjacency_uncached(conn, ags_index)
+    a = _ADJACENCY_CACHE[key]
+    return None if a is None else a.copy()
