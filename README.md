@@ -23,15 +23,20 @@ aquifer (structural foundations).
 
 ## Status
 
-Working prototype, December 2026. Public website: https://csre.ubec.network (9 of 22 pages online, the others
+Working prototype, December 2026. Public website: https://csre.ubec.network (13 of 22 pages online, the others
 in preparation). The website is a static build from the same database; its build script is not in this
 repository yet.
 
-Two indices, for different questions:
+Three measures, for different questions:
 
 - **Civic Elasticity Index (CEI)** for the 400 Kreise: rank scores from 0 to 1, averaged per dimension, then
   over the three dimensions (associational regeneration, bridging capital, normative renegotiation). The
-  published version uses nine indicators measured per Kreis: eight from INKAR and turnout in Bundestag elections.
+  published version 1 ("social conditions and participation") uses nine indicators measured per Kreis: eight from
+  INKAR and turnout in Bundestag elections. Net migration does not count in 22 Kreise with a reception centre for
+  refugees (table `dri.cei_exclusions`, `sql/008_cei_views.sql`). Version 2 will use only civic indicators measured
+  per Kreis, as soon as there are three.
+- **Structural conditions** of the Kreise: mean rank score of the social and economic indicators of the deep layer
+  (table `dri.resilience_index`, level `kreis`; called resilience index of the Kreise until December 2026).
 - **Resilience index for Germany**: Bundestag turnout, the Gini coefficient and the V-Dem Liberal Democracy
   Index, each with its own value on a 0–1 scale. Ranks are kept for comparison only.
 
@@ -84,7 +89,7 @@ The CEI of every Kreis can be compared with the published map by its fingerprint
 
 ```sql
 SELECT md5(string_agg(ags_code || ':' || cei_score, ',' ORDER BY ags_code)) FROM dri.v_cei_kreis_only_3035;
--- December 2026: f0ff71450b166a9969cd165792fd41de
+-- 21 December 2026: dbe0f1e27f5109aa634aafce8199f55b
 ```
 
 **Tested** on 21.12.2026 from an empty database with the INKAR values, national series and boundaries published on
@@ -99,7 +104,7 @@ the website: the code gives this fingerprint, the published yearly CEI and 75.4 
 
 **Known limits of the index** (from `csre.validate_cei`, nine indicators, 400 Kreise): the three indicators of
 Normative Renegotiation (broadband, general practitioners, turnout) do not vary together (Cronbach's α −0.20), and
-those of Associational Regeneration hardly do (0.18). In Bridging Capital (0.74), basic income support and child poverty
+those of Associational Regeneration hardly do (0.18). In Bridging Capital (0.75), basic income support and child poverty
 are almost the same measure (rank correlation 0.98). The dimension scores are summaries of different conditions.
 Full report of 21.12.2026: `docs/validation/cei_report_2026-12-21.html`.
 

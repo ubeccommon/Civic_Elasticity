@@ -58,7 +58,7 @@ All tables live in the `dri` schema. Migrations are in `sql/` and run sequential
 - **CSRE** (004): `civic_elasticity_index`, `elasticity_dimension_map`, adds `'elasticity'` layer
 - **DSS** (005): `dss_model_params`, `dss_scenarios`, `dss_forecast_runs`, `dss_forecasts`
 - **Proxemics** (006): `proxemic_indicators`, `proxemic_diffusion_params`
-- **Published views** (008): `v_cei_kreis_only_3035` (website, WMS), `cei_kreis_yearly`, `resilience_vdem_compare`
+- **Published views** (008): `v_cei_kreis_only_3035` (website, WMS), `cei_kreis_yearly`, `resilience_vdem_compare`; `cei_exclusions` lists values that do not count in the CEI
 
 ### CSRE Five Phases
 

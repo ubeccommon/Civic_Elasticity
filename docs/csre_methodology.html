@@ -52,8 +52,9 @@ ordering the data, not a physical law of society.</p>
 <tr><td><strong>Elasticity</strong></td><td>Across all layers</td><td>Civic Elasticity Index (CEI)</td></tr>
 </table>
 
-<h2>3. Civic Elasticity Index (CEI)</h2>
-<p>The CEI compares the 400 Kreise with each other. It uses nine indicators that are measured for every Kreis.</p>
+<h2>3. Civic Elasticity Index (CEI), version 1: social conditions and participation</h2>
+<p>The CEI compares the 400 Kreise with each other. It uses nine indicators that are measured for every Kreis: eight describe social
+conditions, one (turnout) describes participation.</p>
 <table>
 <tr><th>Dimension</th><th>Idea</th><th>Indicators today</th></tr>
 <tr><td><strong>Associational Regeneration</strong></td><td>Can civic life rebuild itself after a disruption?</td>
@@ -75,8 +76,17 @@ For "lower is better" the score is turned round.</li>
 CEI = (Associational Regeneration + Bridging Capital + Normative Renegotiation) / 3</div>
 <div class="note">A CEI of 0.6 is not a grade. It says how a Kreis stands compared with the others. If all Kreise improved in the same
 way, the CEI would stay the same.</div>
+<p><strong>Net migration does not count in 22 Kreise.</strong> They have a reception centre for refugees, for example in Suhl, Heidelberg, Trier or
+Gießen. People are registered there and then move on, which the statistics count as moves within Germany. The value therefore says little
+about the Kreis itself. Two conditions must be met: a reception centre, and net migration below −20 per 1,000 inhabitants in 2023. In
+these Kreise Bridging Capital is the mean of the other two indicators; the scores of all other Kreise stay the same. The limit of −20 is a
+choice: limits between −10 and −30 give almost the same order of the Kreise (rank correlation at least 0.995). The page "Indicator
+Explorer" lists the places.</p>
 <p>The <strong>yearly CEI</strong> on the page "Elasticity Trends" is calculated differently so that years can be compared: it uses the eight INKAR
-indicators without turnout and ranks all Kreis-years 2014–2023 together.</p>
+indicators without turnout and ranks all Kreis-years 2014–2023 together. Net migration is left out for the same 22 Kreise in all years.</p>
+<p><strong>Version 2</strong> will use only indicators of civic life that are measured in every Kreis. It will be published as soon as there are at least
+three. Turnout is ready. Data on associations are being corrected, and data on citizens' initiatives (Bürgerbegehren) are still missing.
+Social conditions will then stand only in "Structural conditions" (section 5).</p>
 
 <h2>4. Resilience index for Germany</h2>
 <p>Here each indicator counts with its own value on a scale from 0 to 1, not with a rank.</p>
@@ -89,16 +99,22 @@ indicators without turnout and ranks all Kreis-years 2014–2023 together.</p>
 <p>A layer is the mean of its indicators. The planned weights are 40 % percolation, 40 % deep aquifer and 20 % surface. As long as the
 surface layer is not measured, the other two count equally. An indicator counts with its latest value from the last four
 years. The Overview page shows the calculation with the current numbers.</p>
-<p>For the 400 Kreise, the resilience index is the mean rank score of INKAR indicators in the deep layer. All of these are also part of
-the CEI, so the two indices of a Kreis are closely related (r = 0.87) and must not be read as independent results.</p>
 
-<h2>5. What the indices do not say</h2>
+<h2>5. Structural conditions of the Kreise</h2>
+<p>This score is the mean rank score of the social and economic indicators in the deep layer with data for the latest year. For 2023 these are
+unemployment, basic income support, child poverty and broadband. Until December 2026 it was called the resilience index of the Kreise.</p>
+<p>All of these indicators are also part of the CEI. The two are therefore closely related (r = 0.87) and must not be read as independent
+results. The page "Resilience vs Elasticity" compares structural conditions with turnout instead, because these two use no common data
+(r = 0.68). It shows where more or fewer people vote than is usual under the same conditions. It does not test the hypothesis of
+section 1.</p>
+
+<h2>6. What the indices do not say</h2>
 <ul>
 <li><strong>Conditions, not civic life itself.</strong> Eight of the nine CEI indicators describe social and economic conditions. Only turnout
 measures participation directly. Data on associations are being corrected; data on volunteering, citizens' initiatives and local media
 exist only for the Länder. None of them is in the published CEI.</li>
 <li><strong>The dimensions are summaries.</strong> The indicators of Normative Renegotiation do not vary together (Cronbach's α = −0.20), those of
-Associational Regeneration hardly do (0.18). In Bridging Capital (0.74), basic income support and child poverty measure almost
+Associational Regeneration hardly do (0.18). In Bridging Capital (0.75), basic income support and child poverty measure almost
 the same thing (rank correlation 0.98).</li>
 <li><strong>No causes.</strong> A low value shows a difference between Kreise, not the reason for it.</li>
 <li><strong>Party results do not count.</strong> The second-vote share of the AfD and party fragmentation are shown for context and are in no index.
@@ -106,7 +122,7 @@ The CEI asks whether a society can renew itself, not in which political directio
 <li><strong>Democratic quality.</strong> The CEI does not measure it. The index for Germany does, because it includes V-Dem.</li>
 </ul>
 
-<h2>6. Forecast model (exploratory)</h2>
+<h2>7. Forecast model (exploratory)</h2>
 <p>The decision support system describes civic capacity θ of each Kreis with a bistable reaction-diffusion equation:</p>
 <div class="eq">∂θ/∂t = D · K(θ) · L·θ + r·(θ − θ_r)·(θ_s − θ)·(θ − θ_crit) + S(t)</div>
 <p>It assumes two stable states, one with high and one with low civic capacity, a tipping point θ_crit between them, and an
@@ -115,7 +131,7 @@ capacity passes on little.</p>
 <div class="warn">These are assumptions, not findings. The model has not been checked against observed developments. Its results
 compare scenarios under these assumptions; they are not predictions. The pages are in preparation.</div>
 
-<h2>7. Data and licences</h2>
+<h2>8. Data and licences</h2>
 <table>
 <tr><th>Source</th><th>Used for</th><th>Licence</th></tr>
 <tr><td>INKAR 2025, BBSR Bonn</td><td>Eight indicators per Kreis</td><td>dl-de/by-2-0</td></tr>
@@ -127,9 +143,9 @@ compare scenarios under these assumptions; they are not predictions. The pages a
 <p>The page "Data Inventory" lists all indicators with their years, including those that are not in an index. The nine CEI
 indicators and the CEI can be downloaded there. CSRE's own results: CC BY 4.0; national values that include V-Dem: CC BY-SA 4.0.</p>
 
-<h2>8. Checking the results</h2>
+<h2>9. Checking the results</h2>
 <p>The code is public under the MIT licence. On 21 December 2026 the published CEI and Germany's index were calculated again from an
-empty database with this code, using the data published on the website, and gave the same results. The validation report lists 31 checks of the CEI: no data errors, two findings (section 5).</p>
+empty database with this code, using the data published on the website, and gave the same results. The validation report lists 32 checks of the CEI: no data errors, two findings (section 6).</p>
 
 <h2>References</h2>
 <p class="ref">Croissant, A., &amp; Lott, L. (2025). Democratic resilience in the twenty-first century: Search for an analytical framework and

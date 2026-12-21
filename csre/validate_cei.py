@@ -86,6 +86,9 @@ CREDIT = ("Data: INKAR 2025, BBSR Bonn; Die Bundeswahlleiterin, Wiesbaden (dl-de
           "CEI: own calculation, CC BY 4.0, CSRE – Civic Society Resilience and Elasticity.")
 PUBLISHED = ("i.indicator_key NOT IN (" + ", ".join(f"'{k}'" for k in NOT_PUBLISHED) + ") "
              "AND EXISTS (SELECT 1 FROM dri.observations x WHERE x.indicator_id = i.id)")
+# Values that do not count (net migration in Kreise with a reception centre for refugees)
+COUNTED = ("NOT EXISTS (SELECT 1 FROM dri.cei_exclusions x "
+           "WHERE x.indicator_key = i.indicator_key AND x.ags_code = r.ags_code)")
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -154,8 +157,9 @@ def extract_all_data() -> dict:
                    assoc_regen_score::float8 AS assoc_regen_score,
                    bridging_capital_score::float8 AS bridging_capital_score,
                    norm_renego_score::float8 AS norm_renego_score,
-                   n_indicators
-              FROM {PUBLISHED_VIEW}
+                   n_indicators,
+                   (SELECT count(*) FROM dri.cei_exclusions x WHERE x.ags_code = v.ags_code) AS n_excluded
+              FROM {PUBLISHED_VIEW} v
              ORDER BY cei_score DESC
         """, conn)
 
@@ -210,7 +214,7 @@ def extract_all_data() -> dict:
             JOIN dri.regions r ON r.id = o.region_id
             JOIN dri.elasticity_dimension_map edm
                 ON edm.indicator_key = i.indicator_key
-            WHERE i.layer = 'elasticity' AND {PUBLISHED}
+            WHERE i.layer = 'elasticity' AND {PUBLISHED} AND {COUNTED}
               AND r.level = 'kreis'
             GROUP BY r.ags_code, LEFT(r.ags_code, 2), edm.dimension
         """, conn)
@@ -228,7 +232,7 @@ def extract_all_data() -> dict:
             JOIN dri.regions r ON r.id = o.region_id
             JOIN dri.normalized_scores ns
                 ON ns.observation_id = o.id AND ns.normalization = 'rank'
-            WHERE i.layer = 'elasticity' AND {PUBLISHED}
+            WHERE i.layer = 'elasticity' AND {PUBLISHED} AND {COUNTED}
               AND r.level = 'kreis'
             ORDER BY r.ags_code, i.indicator_key, o.observed_date DESC
         """, conn)
@@ -392,12 +396,11 @@ def run_checks(data: dict) -> list[Check]:
 
     # ── 6. Indicator count per CEI ────────────────────────────
     if not cei.empty and "n_indicators" in cei.columns:
-        avg_ind = cei["n_indicators"].mean()
-        min_ind = cei["n_indicators"].min()
+        n_excl = int((cei["n_excluded"] > 0).sum())
         checks.append(Check(
             "Indicators per Kreis",
-            min_ind == PUBLISHED_INDICATORS and avg_ind == PUBLISHED_INDICATORS,
-            f"mean={avg_ind:.1f}, min={min_ind}, expected {PUBLISHED_INDICATORS}"
+            (cei["n_indicators"] + cei["n_excluded"] == PUBLISHED_INDICATORS).all(),
+            f"{PUBLISHED_INDICATORS}, in {n_excl} Kreise without net migration (reception centre for refugees)"
         ))
 
     # ── 7. Dimension balance ──────────────────────────────────
