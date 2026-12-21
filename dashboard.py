@@ -1417,8 +1417,8 @@ def main():
             st.caption("Germany, second votes. The AfD was founded in 2013. Party fragmentation: "
                        "effective number of parties (Laakso–Taagepera) from second votes, computed "
                        "from the main parties with all others counted as one, so it is slightly low. "
-                       "2021: result of 26 September 2021; after the partial repeat election in "
-                       "Berlin (11 February 2024) the official national turnout is 76.4 %.")
+                       "2021: official result including the partial repeat election in Berlin "
+                       "(11 February 2024); on 26 September 2021 alone, turnout was 76.6 %.")
             st.caption("Bundestag elections: Die Bundeswahlleiterin, Wiesbaden (dl-de/by-2-0).")
 
         # ── Key takeaways (apply_civic_pages: elections) ─────────────────

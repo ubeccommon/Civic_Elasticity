@@ -49,9 +49,10 @@ BUNDESTAG_ELECTIONS = [
         "CDU/CSU": 32.9, "SPD": 20.5, "FDP": 10.7, "Grüne": 8.9,
         "Linke": 9.2, "AfD": 12.6, "Sonstige": 5.2,
     }),
-    (2021, "2021-09-26", 76.6, {
-        "CDU/CSU": 24.1, "SPD": 25.7, "FDP": 11.5, "Grüne": 14.8,
-        "Linke": 4.9, "AfD": 10.3, "Sonstige": 8.7,
+    # with the partial repeat election in Berlin (11.02.2024), as the results per Kreis and Land
+    (2021, "2021-09-26", 76.4, {
+        "CDU/CSU": 24.1, "SPD": 25.7, "FDP": 11.4, "Grüne": 14.7,
+        "Linke": 4.9, "AfD": 10.4, "Sonstige": 8.8,
     }),
     (2025, "2025-02-23", 82.5, {
         "CDU/CSU": 28.5, "SPD": 16.4, "FDP": 4.3, "Grüne": 11.6,
