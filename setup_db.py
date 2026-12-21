@@ -38,9 +38,20 @@ def setup_database():
         print(f"  DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD")
         sys.exit(1)
 
-    # Run schema SQL
+    # A database that already has the schema is left alone
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT to_regclass('dri.regions') IS NOT NULL")
+        exists = cur.fetchone()[0]
+        cur.close()
+    if exists:
+        print("\n✓ The schema dri already exists, nothing changed.")
+        print("  Run a new migration on its own: psql -v ON_ERROR_STOP=1 -f sql/<file>")
+        return
+
+    # Run the numbered migrations in order; queries.sql and backfill_regions.sql are not migrations
     sql_dir = Path(__file__).parent / "sql"
-    sql_files = sorted(sql_dir.glob("*.sql"))
+    sql_files = sorted(sql_dir.glob("[0-9][0-9][0-9]_*.sql"))
 
     for sql_file in sql_files:
         print(f"\nRunning: {sql_file.name}")

@@ -2,10 +2,11 @@
 CSRE Pipeline Orchestrator.
 
 Usage:
-    python -m csre.run_csre                     # Full pipeline (phases 1 + score)
+    python -m csre.run_csre                     # Phases 1 and 2, score, yearly CEI
     python -m csre.run_csre --migrate           # Schema migration only (004)
     python -m csre.run_csre --migrate-proxemics # Phase 5 schema migration (006)
     python -m csre.run_csre --phase1            # Derive INKAR proxies
+    python -m csre.run_csre --phase2            # Bundestag elections per Kreis and Land
     python -m csre.run_csre --phase3            # Vereinsregister ingestion
     python -m csre.run_csre --phase4            # Enrichment sources (FWS, BB, media)
     python -m csre.run_csre --phase4a           # Freiwilligensurvey only
@@ -17,6 +18,7 @@ Usage:
     python -m csre.run_csre --phase5 --kappa    # Ingest + compute κ diffusion modifier
     python -m csre.run_csre --kappa             # Compute/refresh κ from existing OSM data
     python -m csre.run_csre --score             # Normalize + compute CEI
+    python -m csre.run_csre --yearly            # Yearly CEI 2017-2023 (INKAR indicators)
     python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom dimension weights
 
 Phase 5 ingests three OSM/Overpass-derived spatial opportunity indicators at
@@ -251,7 +253,7 @@ def run_kappa(recompute: bool = False) -> bool:
 
 def run_csre_pipeline(
     phase1=True,
-    phase2=False,
+    phase2=True,
     phase3=False,
     phase4=False,
     phase4a=False,
@@ -271,6 +273,7 @@ def run_csre_pipeline(
     phase5_pause=10.0,
     kappa=False,
     kappa_recompute=False,
+    yearly=True,
 ):
     """Run the full CSRE pipeline."""
     print("\n" + "=" * 60)
@@ -292,17 +295,14 @@ def run_csre_pipeline(
     # Step 2: Phase 1 — derive elasticity proxies from INKAR
     if phase1:
         print("\n── Step 2: Phase 1 — INKAR proxy derivation ──")
-        from csre.ingestion.phase1_proxies import derive_phase1_proxies
-        derive_phase1_proxies()
+        from csre.ingestion.phase1_proxies import ingest_phase1
+        ingest_phase1()
 
-    # Step 3: Phase 2 — Bundeswahlleiter turnout (optional)
+    # Step 3: Phase 2 — Bundestag elections per Kreis and Land
     if phase2:
-        print("\n── Step 3: Phase 2 — Bundeswahlleiter turnout ──")
-        try:
-            from csre.ingestion.bundeswahlleiter_kreis import ingest_turnout
-            ingest_turnout()
-        except ImportError:
-            print("  ⚠ bundeswahlleiter_kreis module not available — skipping")
+        print("\n── Step 3: Phase 2 — Bundestag elections ──")
+        from csre.ingestion.bundeswahlleiter_kreis import ingest_bundeswahlleiter_kreis
+        ingest_bundeswahlleiter_kreis()
 
     # Step 3b: Phase 3 — Vereinsregister
     if phase3:
@@ -382,6 +382,12 @@ def run_csre_pipeline(
             }
         compute_cei(w, normalization=norm_method)
 
+    # Step 6: Yearly CEI
+    if yearly:
+        print("\n── Step 6: Yearly CEI ──")
+        from csre.models.cei_yearly import compute_cei_yearly
+        compute_cei_yearly()
+
     elapsed = time.time() - t0
     print(f"\n{'='*60}")
     print(f"CSRE pipeline completed in {elapsed:.1f}s")
@@ -424,7 +430,7 @@ Examples:
     parser.add_argument("--phase1", action="store_true",
                         help="Run Phase 1 (INKAR proxy derivation) only")
     parser.add_argument("--phase2", action="store_true",
-                        help="Run Phase 2 (Bundeswahlleiter turnout) only")
+                        help="Run Phase 2 (Bundestag elections per Kreis and Land) only")
     parser.add_argument("--phase3", action="store_true",
                         help="Run Phase 3 (Vereinsregister) only")
     parser.add_argument("--phase4", action="store_true",
@@ -437,6 +443,8 @@ Examples:
                         help="Run Phase 4c (Local media density) only")
     parser.add_argument("--score", action="store_true",
                         help="Run normalization + CEI scoring only")
+    parser.add_argument("--yearly", action="store_true",
+                        help="Compute the yearly CEI (dri.cei_kreis_yearly) only")
     parser.add_argument("--weights", nargs=3, type=float, default=None,
                         metavar=("AR", "BC", "NR"),
                         help="CEI dimension weights "
@@ -485,6 +493,7 @@ Examples:
         args.phase5,
         args.kappa,
         args.score,
+        args.yearly,
     ]
     run_all = not any(explicit_flags)
 
@@ -497,8 +506,12 @@ Examples:
 
     elif args.phase1 and not run_all:
         run_migration()
-        from csre.ingestion.phase1_proxies import derive_phase1_proxies
-        derive_phase1_proxies()
+        from csre.ingestion.phase1_proxies import ingest_phase1
+        ingest_phase1()
+
+    elif args.phase2 and not run_all:
+        from csre.ingestion.bundeswahlleiter_kreis import ingest_bundeswahlleiter_kreis
+        ingest_bundeswahlleiter_kreis()
 
     elif args.phase3 and not run_all:
         from csre.ingestion.vereinsregister import main as run_vereinsregister
@@ -535,6 +548,10 @@ Examples:
     elif args.kappa and not run_all:
         run_kappa(recompute=args.kappa_recompute)
 
+    elif args.yearly and not run_all:
+        from csre.models.cei_yearly import compute_cei_yearly
+        compute_cei_yearly()
+
     elif args.score and not run_all:
         run_normalization(method=args.norm_method)
         from csre.models.scoring_cei import compute_cei
@@ -552,7 +569,7 @@ Examples:
         # because a full Overpass ingest takes hours and requires setup.
         run_csre_pipeline(
             phase1=True,
-            phase2=args.phase2,
+            phase2=True,
             phase3=args.phase3,
             phase4=args.phase4,
             phase4a=args.phase4a,

@@ -21,8 +21,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 def main():
     parser = argparse.ArgumentParser(description="Democratic Resilience Index — Ingestion Pipeline")
     parser.add_argument("--source", choices=["destatis", "eurostat", "vdem", "acled",
-                                              "elections", "elections_states", "geo",
-                                              "geo_kreise", "regionalstatistik", "inkar", "dss",
+                                              "elections", "geo",
+                                              "geo_kreise", "elections_kreis", "regionalstatistik",
+                                              "inkar", "dss",
                                               "all"],
                         default="all", help="Which data source to ingest")
     parser.add_argument("--score-only", action="store_true",
@@ -83,14 +84,6 @@ def main():
                 print(f"\n⚠ ACLED ingestion failed: {e}")
                 print("  Continuing with other sources...\n")
 
-        if args.source in ("elections_states", "all"):
-            try:
-                from ingestion.elections_states import ingest_state_elections
-                ingest_state_elections()
-            except Exception as e:
-                print(f"\n⚠ State elections ingestion failed: {e}")
-                print("  Continuing with other sources...\n")
-
         if args.source in ("geo", "all"):
             try:
                 from geo.load_geometries import load_bundesland_geometries
@@ -105,6 +98,14 @@ def main():
                 load_kreis_geometries()
             except Exception as e:
                 print(f"\n⚠ Kreis geometry loading failed: {e}")
+                print("  Continuing...\n")
+
+        if args.source in ("elections_kreis", "all"):
+            try:
+                from csre.ingestion.bundeswahlleiter_kreis import ingest_bundeswahlleiter_kreis
+                ingest_bundeswahlleiter_kreis()
+            except Exception as e:
+                print(f"\n⚠ Election results per Kreis failed: {e}")
                 print("  Continuing...\n")
 
         if args.source in ("regionalstatistik", "all"):

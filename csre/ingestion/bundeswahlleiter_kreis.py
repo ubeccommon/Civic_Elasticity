@@ -1,410 +1,219 @@
 """
-Phase 2 — Bundeswahlleiterin Voter Turnout Ingestion.
+Phase 2 - Bundestag election results per Kreis and per Land (2017, 2021, 2025).
 
-Downloads Wahlkreis-level Bundestag election results from the
-Bundeswahlleiterin open data portal, aggregates to Bundesland level,
-and stores as elasticity-layer observations.
+Reads the official files "Ergebnisse nach kreisfreien Staedten und Landkreisen" of
+Die Bundeswahlleiterin (dl-de/by-2-0) in official_data/btw/ and writes:
 
-Note: The data is at Wahlkreis level (electoral districts), not at
-Kreis (administrative district) level. Wahlkreise don't map 1:1 to
-Kreise, so we aggregate to Bundesland level for now. A future phase
-could add a Wahlkreis→Kreis crosswalk for finer granularity.
+    ce_voter_turnout_btw   Kreise   turnout, ninth indicator of the published CEI
+    voter_turnout          Laender  turnout
+    party_fragmentation    Laender  effective number of parties, all lists counted separately
+    extremist_vote_share   Laender  AfD second-vote share (historical key; context only, neutral)
 
-Domain change (2024): bundeswahlleiter.de → bundeswahlleiterin.de
+The Land values are sums of the Kreise. Kreise follow the boundary of 31.12.2023:
+Berlin is one Kreis (11100 + 11200 -> 11000), Eisenach belongs to the Wartburgkreis
+(16056 -> 16063). All second votes of a Kreis must add up to its valid votes, and the
+files must match their sha256; otherwise nothing is written.
 
 Usage:
+    python -m csre.ingestion.bundeswahlleiter_kreis --check   # read and check, no database
     python -m csre.ingestion.bundeswahlleiter_kreis
-    python -m csre.ingestion.bundeswahlleiter_kreis --elections btw2025
 """
+import argparse
 import csv
+import hashlib
 import re
 import sys
-import time
 from datetime import date
 from pathlib import Path
-from collections import defaultdict
 
-import requests
-
-from utils.db import (
-    get_connection, get_or_create_indicator, get_region_id,
-    upsert_observations, log_ingestion, complete_ingestion
-)
-
-# ── Known Bundestag election CSV URLs (new bundeswahlleiterin.de format) ──
-
-BUNDESTAG_ELECTIONS = {
-    "btw2025": {
-        "url": "https://www.bundeswahlleiterin.de/bundestagswahlen/2025/ergebnisse/opendata/btw25/csv/kerg.csv",
-        "date": "2025-02-23",
-        "encoding": "utf-8-sig",
-        "vorperiode_date": "2021-09-26",  # BTW 2021 data embedded as Vorperiode
-    },
+BTW_DIR = Path(__file__).resolve().parents[2] / "official_data" / "btw"
+SOURCE = "Die Bundeswahlleiterin, Ergebnisse nach kreisfreien Städten und Landkreisen"
+ELECTIONS = {
+    2017: ("btw2017kreis.csv", date(2017, 9, 24),
+           "8be8c89b030334fd9155095c07018e13654b3395663d47b718e7e5c42c73bc86"),
+    2021: ("btw2021kreis.csv", date(2021, 9, 26),
+           "e77c150cf2b615e2a3900661d601a4faea4bcca1d36984801b5da93a684f7ede"),
+    2025: ("btw2025kreis.csv", date(2025, 2, 23),
+           "5a3fe4461cd6cfad585d0dc5495d8b022d3a05909cd95c6863c6498357fdbdf1"),
 }
+AGS_MERGE = {"11100": "11000", "11200": "11000", "16056": "16063"}
 
-# Land code → AGS code mapping (2-digit Land in kerg → 2-digit AGS)
-LAND_AGS = {
-    "01": "01",  # Schleswig-Holstein
-    "02": "02",  # Hamburg
-    "03": "03",  # Niedersachsen
-    "04": "04",  # Bremen
-    "05": "05",  # Nordrhein-Westfalen
-    "06": "06",  # Hessen
-    "07": "07",  # Rheinland-Pfalz
-    "08": "08",  # Baden-Württemberg
-    "09": "09",  # Bayern
-    "10": "10",  # Saarland
-    "11": "11",  # Berlin
-    "12": "12",  # Brandenburg
-    "13": "13",  # Mecklenburg-Vorpommern
-    "14": "14",  # Sachsen
-    "15": "15",  # Sachsen-Anhalt
-    "16": "16",  # Thüringen
-}
-
-MANUAL_DIR = Path("data/turnout")
-
-
-def download_csv(url: str, encoding: str = "latin-1") -> str | None:
-    """Download a CSV from the Bundeswahlleiterin."""
-    print(f"    Downloading: {url[:90]}...")
-    try:
-        resp = requests.get(url, timeout=60, allow_redirects=True)
-        resp.raise_for_status()
-        return resp.content.decode(encoding, errors="replace")
-    except requests.RequestException as e:
-        print(f"    ⚠ Download failed: {e}")
-        return None
-
-
-def parse_kerg_new_format(text: str, election_date: str,
-                          extract_vorperiode: bool = False,
-                          vorperiode_date: str | None = None) -> list[dict]:
-    """
-    Parse the new Bundeswahlleiterin kerg CSV format (2021+).
-
-    Format:
-        Lines 1-2: copyright/license
-        Line 3: empty
-        Line 4: election name
-        Line 5: result status
-        Line 6: main header (Nr;Gebiet;gehört zu;[Gewählt;]Wahlberechtigte;;;;Wählende;...)
-        Line 7: sub-header (Erststimmen/Zweitstimmen)
-        Line 8: sub-sub-header (Endgültig/Vorperiode)
-        Data rows: 001;Name;LandCode;[Winner;]eligible_erst;eligible_prev;...;voters_erst;voters_prev;...
-
-    The "Vorperiode" columns contain the previous election's data
-    (e.g. BTW 2021 values in the BTW 2025 file).
-
-    Returns per-Wahlkreis rows with turnout computed from Erststimmen.
-    If extract_vorperiode=True, also returns rows for the previous election.
-    """
-    rows = []
-    lines = text.strip().split("\n")
-
-    # Find the main header line containing "Wahlberechtigte"
-    header_idx = None
-    for i, line in enumerate(lines):
-        if "wahlberechtigte" in line.lower():
-            header_idx = i
-            break
-
-    if header_idx is None:
-        print("    ⚠ Could not find header row")
-        return rows
-
-    # Parse the header to find column positions
-    header_parts = lines[header_idx].split(";")
-
-    # Find key column indices
-    eligible_col = None
-    voters_col = None
-    for j, h in enumerate(header_parts):
-        h_clean = h.strip().lower()
-        if "wahlberechtigte" in h_clean and eligible_col is None:
-            eligible_col = j
-        elif ("wählende" in h_clean or "wähler" in h_clean) and voters_col is None:
-            voters_col = j
-
-    if eligible_col is None or voters_col is None:
-        print(f"    ⚠ Missing columns. Found headers: {header_parts[:12]}")
-        return rows
-
-    # Vorperiode columns are offset +1 from the main columns
-    # Layout: Wahlberechtigte → [Erst_Endgültig, Erst_Vorperiode, Zweit_Endgültig, Zweit_Vorperiode]
-    # Same for Wählende
-    eligible_prev_col = eligible_col + 1
-    voters_prev_col = voters_col + 1
-
-    print(f"    Header at line {header_idx+1}: eligible={eligible_col}, voters={voters_col}")
-
-    year = int(election_date[:4])
-
-    # Skip to data rows (header + 2 sub-header rows)
-    data_start = header_idx + 3
-
-    for line in lines[data_start:]:
-        parts = line.split(";")
-        if len(parts) <= max(eligible_col, voters_col):
-            continue
-
-        nr = parts[0].strip()
-        name = parts[1].strip()
-        land_code = parts[2].strip()
-
-        # Only want Wahlkreis rows (skip Bund=99, Land summaries)
-        if not re.match(r"^\d{1,3}$", nr):
-            continue
-        if int(nr) < 1 or int(nr) > 400:
-            continue
-        if not land_code or not re.match(r"^\d{2}$", land_code):
-            continue
-
-        # --- Current election ---
-        try:
-            eligible_str = parts[eligible_col].strip()
-            voters_str = parts[voters_col].strip()
-
-            if eligible_str and voters_str and eligible_str != "0" and voters_str != "0":
-                eligible = int(re.sub(r"\D", "", eligible_str))
-                actual = int(re.sub(r"\D", "", voters_str))
-
-                if eligible > 0 and actual > 0:
-                    rows.append({
-                        "wahlkreis_nr": nr,
-                        "wahlkreis_name": name,
-                        "land_code": land_code,
-                        "year": year,
-                        "election_date": election_date,
-                        "eligible_voters": eligible,
-                        "actual_voters": actual,
-                        "turnout_pct": round(actual / eligible * 100, 2),
-                    })
-        except (ValueError, IndexError):
-            pass
-
-        # --- Vorperiode (previous election) ---
-        if extract_vorperiode and vorperiode_date:
-            try:
-                ep_str = parts[eligible_prev_col].strip()
-                vp_str = parts[voters_prev_col].strip()
-
-                if ep_str and vp_str and ep_str != "0" and vp_str != "0":
-                    ep = int(re.sub(r"\D", "", ep_str))
-                    vp = int(re.sub(r"\D", "", vp_str))
-
-                    if ep > 0 and vp > 0:
-                        rows.append({
-                            "wahlkreis_nr": nr,
-                            "wahlkreis_name": name,
-                            "land_code": land_code,
-                            "year": int(vorperiode_date[:4]),
-                            "election_date": vorperiode_date,
-                            "eligible_voters": ep,
-                            "actual_voters": vp,
-                            "turnout_pct": round(vp / ep * 100, 2),
-                        })
-            except (ValueError, IndexError):
-                pass
-
-    n_current = sum(1 for r in rows if r["election_date"] == election_date)
-    n_prev = len(rows) - n_current
-    print(f"    Parsed {n_current} rows for {election_date}", end="")
-    if n_prev:
-        print(f" + {n_prev} Vorperiode rows for {vorperiode_date}")
-    else:
-        print()
-
-    return rows
-
-
-def aggregate_to_land(wahlkreis_rows: list[dict]) -> list[dict]:
-    """
-    Aggregate Wahlkreis-level turnout to Bundesland level.
-
-    Computes Land-level turnout as total_voters / total_eligible
-    (not the average of Wahlkreis turnout percentages).
-    Groups by (land_code, election_date) to handle multiple elections.
-    """
-    by_key = defaultdict(lambda: {"eligible": 0, "actual": 0, "count": 0})
-
-    for r in wahlkreis_rows:
-        key = (r["land_code"], r["election_date"])
-        by_key[key]["eligible"] += r["eligible_voters"]
-        by_key[key]["actual"] += r["actual_voters"]
-        by_key[key]["count"] += 1
-        by_key[key]["year"] = r["year"]
-
-    result = []
-    for (land_code, election_date), data in sorted(by_key.items()):
-        if data["eligible"] > 0:
-            turnout = round(data["actual"] / data["eligible"] * 100, 2)
-            ags = LAND_AGS.get(land_code, land_code)
-            result.append({
-                "ags": ags,
-                "year": data["year"],
-                "election_date": election_date,
-                "eligible_voters": data["eligible"],
-                "actual_voters": data["actual"],
-                "turnout_pct": turnout,
-                "n_wahlkreise": data["count"],
-            })
-
-    n_elections = len(set(r["election_date"] for r in result))
-    print(f"    Aggregated to {len(result)} Land-level values across {n_elections} election(s)")
-    return result
-
-
-def load_manual_csvs() -> list[dict]:
-    """Load manually prepared turnout CSVs from data/turnout/."""
-    rows = []
-    if not MANUAL_DIR.exists():
-        return rows
-
-    for csv_path in sorted(MANUAL_DIR.glob("*.csv")):
-        print(f"    Loading manual CSV: {csv_path}")
-        with open(csv_path, encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for r in reader:
-                try:
-                    turnout = float(r["turnout_pct"]) if r.get("turnout_pct") else None
-                    if turnout is None:
-                        continue
-                    rows.append({
-                        "ags":             r["ags"].strip(),
-                        "year":            int(r["election_date"][:4]),
-                        "election_date":   r["election_date"].strip(),
-                        "eligible_voters": int(r.get("eligible_voters", 0)) or None,
-                        "actual_voters":   int(r.get("actual_voters", 0)) or None,
-                        "turnout_pct":     turnout,
-                    })
-                except (KeyError, ValueError):
-                    continue
-
-    if rows:
-        print(f"    Loaded {len(rows)} manual turnout rows")
-    return rows
-
-
-def ingest_bundeswahlleiter_kreis(elections: list[str] | None = None):
-    """
-    Ingest Bundestag voter turnout into the elasticity layer.
-
-    Downloads Wahlkreis-level data, aggregates to Bundesland level,
-    and stores in dri.observations with layer='elasticity'.
-    """
-    print(f"\n{'='*60}")
-    print(f"CSRE Phase 2: Bundeswahlleiterin turnout")
-    print(f"{'='*60}\n")
-
-    log_id = log_ingestion("bundeswahlleiter", "ce_voter_turnout_btw")
-
-    # Register indicator
-    indicator_id = get_or_create_indicator("ce_voter_turnout_btw", {
-        "layer": "elasticity",
-        "source": "bundeswahlleiter",
-        "description": "Bundestag voter turnout (Land-level, normative renegotiation)",
-        "unit": "percent",
-        "direction": "positive",
+TURNOUT_KREIS = "ce_voter_turnout_btw"
+INDICATORS = {
+    TURNOUT_KREIS: {
+        "layer": "elasticity", "source": "bundeswahlleiter", "unit": "percent", "direction": "positive",
+        "frequency": "per_election", "description": "Turnout in Bundestag elections per Kreis"},
+    "voter_turnout": {
+        "layer": "percolation", "source": "bundeswahlleiter", "unit": "percent", "direction": "positive",
+        "frequency": "per_election", "description": "Voter turnout in Bundestag elections"},
+    "party_fragmentation": {
+        "layer": "percolation", "source": "bundeswahlleiter", "unit": "index", "direction": "neutral",
         "frequency": "per_election",
-    })
+        "description": "Effective Number of Parliamentary Parties (Laakso-Taagepera)"},
+    "extremist_vote_share": {
+        "layer": "percolation", "source": "bundeswahlleiter", "unit": "percent", "direction": "neutral",
+        "frequency": "per_election", "description": "AfD second-vote share"},
+}
 
-    # Register dimension mapping
-    with get_connection() as conn:
-        cur = conn.cursor()
-        cur.execute("""
-            INSERT INTO dri.elasticity_dimension_map (indicator_key, dimension, notes)
-            VALUES ('ce_voter_turnout_btw', 'norm_renego',
-                    'Bundestag election turnout, aggregated from Wahlkreis to Land level')
-            ON CONFLICT (indicator_key) DO UPDATE SET
-                dimension = EXCLUDED.dimension,
-                notes = EXCLUDED.notes
-        """)
-        conn.commit()
-        cur.close()
 
-    # Collect turnout data
-    all_land_turnout = []
+def _number(text):
+    digits = re.sub(r"\D", "", text or "")
+    return int(digits) if digits else 0
 
-    targets = elections or list(BUNDESTAG_ELECTIONS.keys())
-    for key in targets:
-        if key not in BUNDESTAG_ELECTIONS:
-            print(f"  ⚠ Unknown election key: {key}")
+
+def parse_kreis_file(path):
+    """{ags: {"eligible", "voters", "valid", "parties": {name: second votes}}}"""
+    raw = Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252")          # file of 2017
+    rows = list(csv.reader(text.splitlines(), delimiter=";"))
+    top = next((i for i, r in enumerate(rows[:40]) if r and r[0].strip() == "Land"), None)
+    if top is None:
+        raise ValueError(f"{path}: header not found")
+    head = [c.strip() for c in rows[top]]
+    sub = [c.strip() for c in rows[top + 1]] + [""] * len(head)
+    if not head[3].startswith("Wahlberechtigte") or not re.match("Wähl(er|ende)", head[4]):
+        raise ValueError(f"{path}: unexpected columns {head[3:5]}")
+    # second votes: "SPD - Zweitstimmen" (2025) or "SPD" above "Zweitstimmen" (2017, 2021)
+    second = {}
+    for j, name in enumerate(head):
+        m = re.fullmatch(r"(.+) - Zweitstimmen", name)
+        if m or sub[j] == "Zweitstimmen":
+            second[m[1] if m else name] = j
+    valid = [n for n in second if n.startswith("Gültige")]
+    parties = [n for n in second if not re.match("(Ung|G)ültige", n)]
+    if len(valid) != 1 or "AfD" not in parties:
+        raise ValueError(f"{path}: second votes not recognised")
+
+    out = {}
+    for r in rows[top + 1:]:
+        if len(r) <= max(second.values()) or not re.fullmatch(r"\d{4,5}", r[1].strip()):
             continue
+        ags = r[1].strip().zfill(5)
+        votes = {p: _number(r[second[p]]) for p in parties}
+        n_valid = _number(r[second[valid[0]]])
+        if sum(votes.values()) != n_valid:
+            raise ValueError(f"{path}: {ags} second votes {sum(votes.values())}, valid {n_valid}")
+        d = out.setdefault(AGS_MERGE.get(ags, ags),
+                           {"eligible": 0, "voters": 0, "valid": 0, "parties": dict.fromkeys(parties, 0)})
+        d["eligible"] += _number(r[3])
+        d["voters"] += _number(r[4])
+        d["valid"] += n_valid
+        for p, v in votes.items():
+            d["parties"][p] += v
+    return out
 
-        meta = BUNDESTAG_ELECTIONS[key]
-        text = download_csv(meta["url"], meta.get("encoding", "latin-1"))
 
-        if text:
-            wk_rows = parse_kerg_new_format(
-                text,
-                election_date=meta["date"],
-                extract_vorperiode=bool(meta.get("vorperiode_date")),
-                vorperiode_date=meta.get("vorperiode_date"),
-            )
-            if wk_rows:
-                land_rows = aggregate_to_land(wk_rows)
-                all_land_turnout.extend(land_rows)
-            else:
-                print(f"    ⚠ No parseable rows from {key}")
-        else:
-            print(f"  ⚠ {key} download failed")
+def sum_laender(kreise):
+    out = {}
+    for ags, k in kreise.items():
+        d = out.setdefault(ags[:2], {"eligible": 0, "voters": 0, "valid": 0, "parties": {}})
+        for key in ("eligible", "voters", "valid"):
+            d[key] += k[key]
+        for p, v in k["parties"].items():
+            d["parties"][p] = d["parties"].get(p, 0) + v
+    return out
 
-        time.sleep(1)
 
-    # Load manual CSVs as fallback
-    manual = load_manual_csvs()
-    all_land_turnout.extend(manual)
+def turnout(d):
+    return round(100.0 * d["voters"] / d["eligible"], 3)
 
-    if not all_land_turnout:
-        print("  ⚠ No turnout data to ingest")
-        complete_ingestion(log_id, "error", error_message="No data")
-        return 0
 
-    # Build observation rows
-    upsert_rows = []
-    for t in all_land_turnout:
-        ags = t["ags"]
-        region_id = get_region_id(ags)
-        if region_id is None:
-            print(f"    ⚠ No region for AGS {ags}, skipping")
-            continue
+def share(d, party):
+    return round(100.0 * d["parties"][party] / d["valid"], 3)
 
-        upsert_rows.append({
-            "indicator_id": indicator_id,
-            "region_id": region_id,
-            "observed_date": date.fromisoformat(t["election_date"]),
-            "period_type": "annual",
-            "value": t["turnout_pct"],
-            "raw_metadata": {
-                "eligible_voters": t.get("eligible_voters"),
-                "actual_voters": t.get("actual_voters"),
-                "n_wahlkreise": t.get("n_wahlkreise"),
-                "aggregation": "land_level",
-            },
-        })
 
-    # Deduplicate
-    seen = {}
-    for row in upsert_rows:
-        key = (row["indicator_id"], row["region_id"],
-               row["observed_date"], row["period_type"])
-        seen[key] = row
-    deduped = list(seen.values())
+def fragmentation(d):
+    """Laakso-Taagepera index: 1 / sum of squared shares."""
+    return round(1.0 / sum((v / d["valid"]) ** 2 for v in d["parties"].values()), 3)
 
-    count = upsert_observations(deduped)
-    complete_ingestion(log_id, "success", rows_inserted=count)
 
-    n_elections = len(set(t["election_date"] for t in all_land_turnout))
-    print(f"\n  ✓ {count} turnout observations across {n_elections} election(s)")
-    print(f"    Level: Bundesland (aggregated from Wahlkreis)")
-    print(f"    Elections: {', '.join(targets)}")
-    return count
+def read_elections(folder=BTW_DIR):
+    """{year: {ags: ...}} after checking file hash and the number of Kreise."""
+    out = {}
+    for year, (name, _, sha) in ELECTIONS.items():
+        path = Path(folder) / name
+        if not path.is_file():
+            raise FileNotFoundError(f"{path} missing, see official_data/btw/README.md")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+            raise ValueError(f"{path}: sha256 differs from the expected file")
+        kreise = parse_kreis_file(path)
+        if len(kreise) != 400 or len(sum_laender(kreise)) != 16:
+            raise ValueError(f"{path}: {len(kreise)} Kreise instead of 400")
+        out[year] = kreise
+    return out
+
+
+def print_summary(data):
+    for year, kreise in data.items():
+        t = [turnout(k) for k in kreise.values()]
+        whole = sum_laender({"00" + a: k for a, k in kreise.items()})["00"]
+        print(f"  ✓ {year}: {len(kreise)} Kreise, turnout {min(t):.1f}-{max(t):.1f} %; "
+              f"Germany {turnout(whole):.2f} %, AfD {share(whole, 'AfD'):.2f} %")
+
+
+def ingest_bundeswahlleiter_kreis(folder=BTW_DIR):
+    """Write turnout per Kreis and the election indicators per Land. Returns the number of rows."""
+    from utils.db import (get_connection, get_or_create_indicator, upsert_observations,
+                          log_ingestion, complete_ingestion)
+    print(f"\n{'=' * 60}\nCSRE Phase 2: Bundestag elections per Kreis and Land\n{'=' * 60}")
+    data = read_elections(folder)
+    print_summary(data)
+
+    log_id = log_ingestion("bundeswahlleiter", TURNOUT_KREIS)
+    try:
+        ids = {key: get_or_create_indicator(key, meta) for key, meta in INDICATORS.items()}
+        with get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("UPDATE dri.indicators SET direction = 'neutral' "
+                        "WHERE indicator_key = 'extremist_vote_share' AND direction <> 'neutral'")
+            cur.execute("SELECT level, ags_code, id FROM dri.regions WHERE level IN ('kreis', 'land')")
+            regions = {(level, ags): rid for level, ags, rid in cur.fetchall()}
+            conn.commit()
+            cur.close()
+
+        rows, missing = [], set()
+
+        def add(key, level, ags, value, year, d):
+            rid = regions.get((level, ags))
+            if rid is None:
+                missing.add(ags)
+                return
+            name, day, sha = ELECTIONS[year]
+            rows.append({
+                "indicator_id": ids[key], "region_id": rid, "observed_date": day, "period_type": "annual",
+                "value": value,
+                "raw_metadata": {"election": f"Bundestag {year}", "source": SOURCE, "licence": "dl-de/by-2-0",
+                                 "file": name, "sha256": sha, "eligible": d["eligible"], "voters": d["voters"]}})
+
+        for year, kreise in data.items():
+            for ags, d in kreise.items():
+                add(TURNOUT_KREIS, "kreis", ags, turnout(d), year, d)
+            for ags, d in sum_laender(kreise).items():
+                add("voter_turnout", "land", ags, turnout(d), year, d)
+                add("party_fragmentation", "land", ags, fragmentation(d), year, d)
+                add("extremist_vote_share", "land", ags, share(d, "AfD"), year, d)
+        if missing:
+            raise ValueError(f"{len(missing)} regions missing in dri.regions, e.g. {sorted(missing)[:5]}; "
+                             "load the boundaries first (run_all.py --source geo_kreise)")
+        count = upsert_observations(rows)
+        complete_ingestion(log_id, "success", rows_inserted=count)
+    except Exception as e:
+        complete_ingestion(log_id, "error", error_message=str(e))
+        raise
+    print(f"  ✓ {len(rows)} observations written")
+    return len(rows)
 
 
 if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--elections", nargs="*")
+    parser = argparse.ArgumentParser(description="Bundestag elections per Kreis and Land")
+    parser.add_argument("--dir", default=str(BTW_DIR), help="folder with the three official files")
+    parser.add_argument("--check", action="store_true", help="read and check the files, no database")
     args = parser.parse_args()
-    ingest_bundeswahlleiter_kreis(args.elections)
+    if args.check:
+        print_summary(read_elections(args.dir))
+    else:
+        ingest_bundeswahlleiter_kreis(args.dir)
+    sys.exit(0)

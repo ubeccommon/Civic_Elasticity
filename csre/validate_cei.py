@@ -71,14 +71,21 @@ DIMENSION_LABELS = {
     "norm_renego": "Norm. Renego.",
 }
 
-# ── Known benchmarks for sanity checks ─────────────────────────
-# Freiwilligensurvey 2019 (bildungsgewichtet)
-FWS_BENCHMARKS = {
-    "08": 46.1, "09": 45.5, "01": 41.4, "03": 40.4,  # top states
-    "04": 30.1, "11": 31.4, "15": 32.5,                # bottom states
-}
-# Bayern dominates Bürgerbegehren
-BB_BENCHMARK_BY_DOMINANT = "09"  # Bavaria should have highest initiative rate
+# ── Published version ──────────────────────────────────────────
+# The report describes the CEI on the website and the WMS: dri.v_cei_kreis_only_3035,
+# nine indicators measured per Kreis. Left out, as in sql/008_cei_views.sql: one value per
+# Land copied to its Kreise, and the association register (placement under revision).
+PUBLISHED_VIEW = "dri.v_cei_kreis_only_3035"
+PUBLISHED_INDICATORS = 9
+NOT_PUBLISHED = ("ce_volunteer_rate", "ce_citizen_initiatives", "ce_initiative_success_rate",
+                 "ce_local_media_density", "ce_verein_density", "ce_verein_diversity")
+FINDING_NOTE = ("✗ = data error. ! = finding about the index itself: Cronbach's α below 0.5 means that the "
+                "indicators of a dimension do not vary together across the Kreise. They then describe different "
+                "conditions, and the dimension score is a summary of them, not a measurement of one property.")
+CREDIT = ("Data: INKAR 2025, BBSR Bonn; Die Bundeswahlleiterin, Wiesbaden (dl-de/by-2-0). "
+          "CEI: own calculation, CC BY 4.0, CSRE – Civic Society Resilience and Elasticity.")
+PUBLISHED = ("i.indicator_key NOT IN (" + ", ".join(f"'{k}'" for k in NOT_PUBLISHED) + ") "
+             "AND EXISTS (SELECT 1 FROM dri.observations x WHERE x.indicator_id = i.id)")
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -91,7 +98,7 @@ def extract_all_data() -> dict:
 
     with get_connection() as conn:
         # 1. Indicator inventory
-        data["indicators"] = pd.read_sql("""
+        data["indicators"] = pd.read_sql(f"""
             SELECT
                 i.indicator_key, i.name, i.direction, i.layer,
                 COALESCE(edm.dimension, 'unmapped') AS dimension,
@@ -109,14 +116,14 @@ def extract_all_data() -> dict:
                 ON edm.indicator_key = i.indicator_key
             LEFT JOIN dri.data_sources ds ON ds.id = i.source_id
             LEFT JOIN dri.observations o ON o.indicator_id = i.id
-            WHERE i.layer = 'elasticity'
+            WHERE i.layer = 'elasticity' AND {PUBLISHED}
             GROUP BY i.indicator_key, i.name, i.direction, i.layer,
                      edm.dimension, ds.source_key
             ORDER BY edm.dimension, i.indicator_key
         """, conn)
 
         # 2. Raw observations (latest per Kreis per indicator)
-        data["observations"] = pd.read_sql("""
+        data["observations"] = pd.read_sql(f"""
             SELECT DISTINCT ON (r.ags_code, i.indicator_key)
                 r.ags_code,
                 r.name AS kreis_name,
@@ -134,59 +141,26 @@ def extract_all_data() -> dict:
                 ON edm.indicator_key = i.indicator_key
             LEFT JOIN dri.normalized_scores ns
                 ON ns.observation_id = o.id AND ns.normalization = 'rank'
-            WHERE i.layer = 'elasticity'
+            WHERE i.layer = 'elasticity' AND {PUBLISHED}
               AND r.level = 'kreis'
             ORDER BY r.ags_code, i.indicator_key, o.observed_date DESC
         """, conn)
 
-        # 3. CEI scores
-        data["cei"] = pd.read_sql("""
-            SELECT
-                r.ags_code,
-                r.name AS kreis_name,
-                LEFT(r.ags_code, 2) AS land_ags,
-                p.name AS bundesland,
-                EXTRACT(YEAR FROM c.observed_date)::int AS year,
-                c.cei_score,
-                c.assoc_regen_score,
-                c.bridging_capital_score,
-                c.norm_renego_score,
-                c.n_indicators
-            FROM dri.civic_elasticity_index c
-            JOIN dri.regions r ON r.id = c.region_id
-            LEFT JOIN dri.regions p ON p.ags_code = r.parent_ags
-            WHERE r.level = 'kreis'
-            ORDER BY c.observed_date DESC, c.cei_score DESC
+        # 3. CEI as published, one row per Kreis
+        data["cei_latest"] = pd.read_sql(f"""
+            SELECT ags_code, kreis_name, LEFT(ags_code, 2) AS land_ags, bundesland,
+                   cei_score::float8 AS cei_score,
+                   assoc_regen_score::float8 AS assoc_regen_score,
+                   bridging_capital_score::float8 AS bridging_capital_score,
+                   norm_renego_score::float8 AS norm_renego_score,
+                   n_indicators
+              FROM {PUBLISHED_VIEW}
+             ORDER BY cei_score DESC
         """, conn)
 
-        # 4. Latest CEI only
-        data["cei_latest"] = pd.read_sql("""
-            SELECT
-                r.ags_code,
-                r.name AS kreis_name,
-                LEFT(r.ags_code, 2) AS land_ags,
-                p.name AS bundesland,
-                c.cei_score,
-                c.assoc_regen_score,
-                c.bridging_capital_score,
-                c.norm_renego_score,
-                c.n_indicators
-            FROM dri.civic_elasticity_index c
-            JOIN dri.regions r ON r.id = c.region_id
-            LEFT JOIN dri.regions p ON p.ags_code = r.parent_ags
-            WHERE r.level = 'kreis'
-              AND c.observed_date = (
-                  SELECT MAX(c2.observed_date)
-                  FROM dri.civic_elasticity_index c2
-                  JOIN dri.regions r2 ON r2.id = c2.region_id
-                  WHERE r2.level = 'kreis'
-              )
-            ORDER BY c.cei_score DESC
-        """, conn)
-
-        # 5. DRI scores for correlation (if available)
+        # 4. DRI scores for correlation (if available)
         try:
-            data["dri"] = pd.read_sql("""
+            data["dri"] = pd.read_sql(f"""
                 SELECT
                     r.ags_code,
                     LEFT(r.ags_code, 2) AS land_ags,
@@ -207,8 +181,8 @@ def extract_all_data() -> dict:
         except Exception:
             data["dri"] = pd.DataFrame()
 
-        # 6. Normalized score distributions
-        data["norm_scores"] = pd.read_sql("""
+        # 5. Normalized score distributions
+        data["norm_scores"] = pd.read_sql(f"""
             SELECT
                 i.indicator_key,
                 COALESCE(edm.dimension, 'unmapped') AS dimension,
@@ -218,12 +192,12 @@ def extract_all_data() -> dict:
             JOIN dri.indicators i ON i.id = ns.indicator_id
             LEFT JOIN dri.elasticity_dimension_map edm
                 ON edm.indicator_key = i.indicator_key
-            WHERE i.layer = 'elasticity'
+            WHERE i.layer = 'elasticity' AND {PUBLISHED}
               AND ns.normalization = 'rank'
         """, conn)
 
-        # 7. Dimension-level completeness per Kreis
-        data["completeness"] = pd.read_sql("""
+        # 6. Dimension-level completeness per Kreis
+        data["completeness"] = pd.read_sql(f"""
             SELECT
                 r.ags_code,
                 LEFT(r.ags_code, 2) AS land_ags,
@@ -234,14 +208,14 @@ def extract_all_data() -> dict:
             JOIN dri.regions r ON r.id = o.region_id
             JOIN dri.elasticity_dimension_map edm
                 ON edm.indicator_key = i.indicator_key
-            WHERE i.layer = 'elasticity'
+            WHERE i.layer = 'elasticity' AND {PUBLISHED}
               AND r.level = 'kreis'
             GROUP BY r.ags_code, LEFT(r.ags_code, 2), edm.dimension
         """, conn)
 
-        # 8. Wide matrix: one row per Kreis, columns = normalized scores
+        # 7. Wide matrix: one row per Kreis, columns = normalized scores
         #    (for PCA, Cronbach's alpha)
-        data["wide_scores"] = pd.read_sql("""
+        data["wide_scores"] = pd.read_sql(f"""
             SELECT DISTINCT ON (r.ags_code, i.indicator_key)
                 r.ags_code,
                 LEFT(r.ags_code, 2) AS land_ags,
@@ -252,13 +226,13 @@ def extract_all_data() -> dict:
             JOIN dri.regions r ON r.id = o.region_id
             JOIN dri.normalized_scores ns
                 ON ns.observation_id = o.id AND ns.normalization = 'rank'
-            WHERE i.layer = 'elasticity'
+            WHERE i.layer = 'elasticity' AND {PUBLISHED}
               AND r.level = 'kreis'
             ORDER BY r.ags_code, i.indicator_key, o.observed_date DESC
         """, conn)
 
-        # 9. Temporal depth per indicator
-        data["temporal_depth"] = pd.read_sql("""
+        # 8. Temporal depth per indicator
+        data["temporal_depth"] = pd.read_sql(f"""
             SELECT
                 i.indicator_key,
                 COALESCE(edm.dimension, 'unmapped') AS dimension,
@@ -271,7 +245,7 @@ def extract_all_data() -> dict:
             JOIN dri.regions r ON r.id = o.region_id
             LEFT JOIN dri.elasticity_dimension_map edm
                 ON edm.indicator_key = i.indicator_key
-            WHERE i.layer = 'elasticity'
+            WHERE i.layer = 'elasticity' AND {PUBLISHED}
               AND r.level = 'kreis'
             GROUP BY i.indicator_key, edm.dimension
             ORDER BY edm.dimension, n_years DESC
@@ -285,14 +259,21 @@ def extract_all_data() -> dict:
 # ═══════════════════════════════════════════════════════════════
 
 class Check:
-    def __init__(self, name, passed, detail=""):
+    """One check. finding=True: a property of the index itself, not a data error.
+
+    Findings are reported like every other result, but do not change the exit code."""
+
+    def __init__(self, name, passed, detail="", finding=False):
         self.name = name
         self.passed = passed
+        self.finding = finding
         self.detail = detail
 
+    def icon(self):
+        return "✓" if self.passed else "!" if self.finding else "✗"
+
     def __str__(self):
-        icon = "✓" if self.passed else "✗"
-        return f"  {icon} {self.name}: {self.detail}"
+        return f"  {self.icon()} {self.name}: {self.detail}"
 
 
 def run_checks(data: dict) -> list[Check]:
@@ -308,8 +289,8 @@ def run_checks(data: dict) -> list[Check]:
     n_ind = len(ind)
     checks.append(Check(
         "Indicator count",
-        n_ind >= 10,
-        f"{n_ind} elasticity indicators registered"
+        n_ind == PUBLISHED_INDICATORS,
+        f"{n_ind} indicators in the published CEI"
     ))
 
     # All three dimensions present?
@@ -332,14 +313,14 @@ def run_checks(data: dict) -> list[Check]:
     n_kreise_obs = obs["ags_code"].nunique() if not obs.empty else 0
     checks.append(Check(
         "Kreise with observations",
-        n_kreise_obs >= 390,
+        n_kreise_obs == 400,
         f"{n_kreise_obs} Kreise"
     ))
 
     n_kreise_cei = len(cei) if not cei.empty else 0
     checks.append(Check(
         "Kreise with CEI score",
-        n_kreise_cei >= 390,
+        n_kreise_cei == 400,
         f"{n_kreise_cei} Kreise"
     ))
 
@@ -412,9 +393,9 @@ def run_checks(data: dict) -> list[Check]:
         avg_ind = cei["n_indicators"].mean()
         min_ind = cei["n_indicators"].min()
         checks.append(Check(
-            "Mean indicators per CEI",
-            avg_ind >= 5,
-            f"mean={avg_ind:.1f}, min={min_ind}"
+            "Indicators per Kreis",
+            min_ind == PUBLISHED_INDICATORS and avg_ind == PUBLISHED_INDICATORS,
+            f"mean={avg_ind:.1f}, min={min_ind}, expected {PUBLISHED_INDICATORS}"
         ))
 
     # ── 7. Dimension balance ──────────────────────────────────
@@ -427,19 +408,6 @@ def run_checks(data: dict) -> list[Check]:
                 ratio < 3.0,
                 f"ratio max/min = {ratio:.1f}: {dict(dim_counts.round(1))}"
             ))
-
-    # ── 8. Benchmark sanity (FWS volunteer rates) ─────────────
-    if not obs.empty and "ce_volunteer_rate" in obs["indicator_key"].values:
-        fws = obs[obs["indicator_key"] == "ce_volunteer_rate"]
-        for land_ags, expected_rate in FWS_BENCHMARKS.items():
-            land_vals = fws[fws["land_ags"] == land_ags]["value"]
-            if not land_vals.empty:
-                actual = land_vals.iloc[0]
-                checks.append(Check(
-                    f"FWS benchmark {LAND_NAMES.get(land_ags, land_ags)}",
-                    abs(actual - expected_rate) < 5.0,
-                    f"expected≈{expected_rate}%, got={actual:.1f}%"
-                ))
 
     # ── 9. Inter-dimension correlations ───────────────────────
     if not cei.empty:
@@ -459,8 +427,7 @@ def run_checks(data: dict) -> list[Check]:
 
     # ── 10. Cronbach's alpha per dimension ────────────────────
     # Uses coverage-aware computation to avoid listwise deletion
-    # artifacts from partial-coverage indicators (e.g. voter turnout
-    # covering 144/400 Kreise). The authoritative α is computed on
+    # artifacts from partial-coverage indicators. The authoritative α is computed on
     # full-coverage indicators; complete-cases α is supplementary.
     wide = data.get("wide_scores", pd.DataFrame())
     if not wide.empty:
@@ -494,7 +461,8 @@ def run_checks(data: dict) -> list[Check]:
                         checks.append(Check(
                             f"Cronbach α — {label}",
                             alpha > 0.5,  # exploratory threshold
-                            detail
+                            detail,
+                            finding=True
                         ))
                     elif result["complete_alpha"] is not None:
                         # Fallback: no full-coverage subset, use complete cases
@@ -502,7 +470,8 @@ def run_checks(data: dict) -> list[Check]:
                         checks.append(Check(
                             f"Cronbach α — {label}",
                             alpha > 0.5,
-                            f"α={alpha:.3f} (k={result['complete_k']}, n={result['complete_n']}, complete cases)"
+                            f"α={alpha:.3f} (k={result['complete_k']}, n={result['complete_n']}, complete cases)",
+                            finding=True
                         ))
 
     # ── 11. Within-Land coefficient of variation ──────────────
@@ -1170,11 +1139,10 @@ def print_report(data: dict, checks: list[Check]):
     for check in checks:
         print(str(check))
 
-    n_fail = sum(not c.passed for c in checks)
-    if n_fail:
-        print(f"\n  ⚠ {n_fail} check(s) failed — review above")
-    else:
-        print(f"\n  All checks passed!")
+    n_fail = sum(not c.passed and not c.finding for c in checks)
+    n_find = sum(not c.passed and c.finding for c in checks)
+    print(f"\n  Data checks failed: {n_fail} · findings about the index: {n_find}")
+    print(f"  {FINDING_NOTE}")
 
     # ── Temporal depth ────────────────────────────────────────
     td = data.get("temporal_depth", pd.DataFrame())
@@ -1295,10 +1263,12 @@ img {{ max-width: 100%; margin: 15px 0; border: 1px solid #eee; border-radius: 4
     html_parts.append('<h2>Validation Checks</h2>')
     for check in checks:
         cls = "pass" if check.passed else "fail"
-        icon = "✓" if check.passed else "✗"
+        icon = check.icon()
         html_parts.append(
             f'<div class="check {cls}">{icon} {check.name}: {check.detail}</div>'
         )
+
+    html_parts.append(f'<p>{FINDING_NOTE}</p>')
 
     # Figures
     for name, fig in sorted(figs.items()):
@@ -1323,6 +1293,7 @@ img {{ max-width: 100%; margin: 15px 0; border: 1px solid #eee; border-radius: 4
                                "norm_renego_score"]].copy()
         html_parts.append(bot20.to_html(index=False, float_format="%.4f"))
 
+    html_parts.append(f'<p>{CREDIT}</p>')
     html_parts.append('</body></html>')
     output_path.write_text("\n".join(html_parts), encoding="utf-8")
     print(f"\n  ✓ HTML report: {output_path}")
@@ -1400,9 +1371,8 @@ def main():
     for fig in figs.values():
         plt.close(fig)
 
-    # Return exit code
-    n_fail = sum(not c.passed for c in checks)
-    return 1 if n_fail > 3 else 0
+    # Any failed data check gives exit code 1; findings about the index do not
+    return 1 if any(not c.passed and not c.finding for c in checks) else 0
 
 
 if __name__ == "__main__":

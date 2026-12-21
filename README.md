@@ -65,28 +65,42 @@ Python 3.10+, PostgreSQL with PostGIS, Streamlit and Plotly for the internal das
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env          # fill in the database connection
+cp .env.example .env                      # fill in the database connection (PostgreSQL with PostGIS)
 
-# database schema, in this order
-for f in 001_schema 002_postgis_views 003_kreis_views 004_civic_elasticity 005_dss_schema \
-         006_proxemics 006_proxemics_fix 007_eda_results 008_cei_views; do
-  psql -d democratic_resilience -v ON_ERROR_STOP=1 -f "sql/$f.sql"
-done
-
-python run_all.py --source inkar     # one source at a time; see python run_all.py --help
-python run_all.py --score-only       # resilience index
-python -m csre.run_csre --score      # Civic Elasticity Index
+python setup_db.py                        # schema: the numbered files in sql/, in order
+python run_all.py --source geo            # boundaries: Länder
+python run_all.py --source geo_kreise     # boundaries: Kreise
+python run_all.py --source inkar          # downloads INKAR 2025 (1.2 GB)
+python run_all.py --source elections      # Germany since 1990
+python run_all.py --source eurostat
+python run_all.py --source vdem           # needs the V-Dem CSV in data/vdem/
+python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI
+python run_all.py --score-only            # resilience index for Germany
+python -m csre.validate_cei --html        # checks and report in outputs/cei_validation/
 streamlit run dashboard.py
 ```
 
-**Known gaps** (next pull request). The published results cannot yet be rebuilt from this repository alone:
+The CEI of every Kreis can be compared with the published map by its fingerprint:
 
-- `python setup_db.py` stops at a file that only `psql` can run; use the loop above.
-- `python -m csre.run_csre` without options stops because two function names are wrong; run the phases as
-  modules, for example `python -m csre.ingestion.phase1_proxies`.
-- The loader for turnout per Kreis and the calculation of the yearly CEI are missing.
-- `ingestion/elections_states.py` contains typed-in values. Do not run it; this also means not running
-  `python run_all.py` without `--source`.
+```sql
+SELECT md5(string_agg(ags_code || ':' || cei_score, ',' ORDER BY ags_code)) FROM dri.v_cei_kreis_only_3035;
+-- December 2026: f0ff71450b166a9969cd165792fd41de
+```
+
+**Tested** on 21.12.2026 from an empty database with the INKAR values, national series and boundaries published on
+the website: the code gives this fingerprint, the published yearly CEI and 75.4 % for Germany in 2025.
+
+**Not covered yet:**
+
+- The boundary loaders use GeoJSON files from GitHub, while the published maps use BKG VG250 with Hanau inside the
+  Main-Kinzig-Kreis, as in INKAR. This step is not in the repository.
+- The build script of the website is not in the repository.
+- `ingestion/elections.py` contains the results for Germany since 1990 as typed-in values.
+
+**Known limits of the index** (from `csre.validate_cei`, nine indicators, 400 Kreise): the three indicators of
+Normative Renegotiation (broadband, general practitioners, turnout) do not vary together (Cronbach's α −0.20), and
+those of Associational Regeneration hardly do (0.18). In Bridging Capital (0.74), basic income support and child poverty
+are almost the same measure (rank correlation 0.98). The dimension scores are summaries of different conditions.
 
 ## Licence
 
@@ -96,7 +110,8 @@ streamlit run dashboard.py
 - **Values derived from V-Dem** (Germany's national percolation and resilience values):
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as the V-Dem licence requires.
   Coppedge et al. 2026, V-Dem Country-Year Dataset v16, doi:10.23696/vdemds26.
-- **Source data** is not part of this repository and keeps its own terms: INKAR (BBSR Bonn), VG250
+- **Source data** keeps its own terms and, except for the election files in `official_data/btw/`
+  (© Die Bundeswahlleiterin, dl-de/by-2-0), is not part of this repository: INKAR (BBSR Bonn), VG250
   (© GeoBasis-DE / BKG, dl-de/by-2-0), Die Bundeswahlleiterin, Eurostat, Deutscher Freiwilligensurvey,
   Mehr Demokratie e.V., OffeneRegister.de. Credit each source as its provider asks.
 
