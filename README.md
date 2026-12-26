@@ -136,6 +136,10 @@ python -m csre.models.panel --check                  # compare with the sources,
 Known limits, also in `dri.kreis_panel_scale.note`:
 
 - **Broadband** has no values for 2018 and 2019 and a break between 2021 and 2022, when the share falls in 333 of 400 Kreise.
+  The survey method of the source, the Breitbandatlas, was changed in 2022
+  ([IHK Hannover 2026, p. 4](https://www.ihk.de/blueprint/servlet/resource/blob/7098334/6903758cf0edecc0f6a2be2ec940a0b7/standortanalyse-breitband-2026-data.pdf));
+  since then it rests on mandatory deliveries per address
+  ([Bundesnetzagentur](https://www.bundesnetzagentur.de/SharedDocs/Pressemitteilungen/DE/2024/20240624_Breitband.html)).
 - **Net migration** covers moves within Germany only. It cannot measure arrivals from abroad.
 - **Child poverty** starts in 2016, so it has no value before the arrivals of 2015.
 - **One GDP deflator** serves all Kreise; there is none per Kreis.

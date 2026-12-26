@@ -63,8 +63,8 @@ SPECS = {
     "inkar_physician_density": Spec("log", "per 10,000 inhabitants", "2015 to 2022."),
     "inkar_broadband": Spec(
         "logit", "percent",
-        "No values for 2018 and 2019. Break between 2021 and 2022: the share falls in 333 of 400 Kreise. "
-        "Do not compare across it."),
+        "No values for 2018 and 2019. Break between 2021 and 2022: the survey method of the Breitbandatlas changed in "
+        "2022 and the share falls in 333 of 400 Kreise. Do not compare across it."),
     "inkar_sgb2_rate": Spec("logit", "percent", "Starts in 2010."),
 }
 
