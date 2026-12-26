@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Democratic Resilience Index (DRI)** with **CSRE (Civic Society Resilience and Elasticity)** extension. A sub-national indicator database and decision support system monitoring democratic health at the Kreis (NUTS-3 district) level across ~400 German Kreise.
 
-Built on the **Aquifer Model** — three temporal layers (surface/percolation/deep) plus a fourth **elasticity** layer added by CSRE measuring civil society's regeneration capacity (the Civic Elasticity Index).
+Built on the **Aquifer Model** — three temporal layers (surface/percolation/deep) plus a fourth **elasticity** layer added by CSRE for the Civic Elasticity Index (CEI). CEI version 1 describes social conditions and participation; it does not yet measure civil society's regeneration capacity.
 
 ## Common Commands
 

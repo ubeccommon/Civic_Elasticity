@@ -1,8 +1,9 @@
 # CSRE — Civic Society Resilience and Elasticity
 
-Extension to the DRI dashboard adding the **Civic Elasticity Index (CEI)** — 
-a process-oriented, regime-neutral measure of civil society's capacity for
-regeneration after governance stress.
+Extension to the DRI dashboard adding the **Civic Elasticity Index (CEI)**. The aim is a
+regime-neutral measure of civil society's capacity for regeneration after stress.
+The published version 1 does not reach that aim yet: eight of its nine indicators describe
+social and economic conditions, one (turnout) describes participation. See the main README.
 
 ## Architecture
 

@@ -43,7 +43,13 @@ Three measures, for different questions:
 Party vote shares do not enter any index. The indicator key `extremist_vote_share` is historical: it holds the
 AfD second-vote share, marked `neutral` and shown for context only.
 
-The decision support system (`csre/dss/`) is exploratory and not calibrated against observed developments.
+The decision support system (`csre/dss/`) is exploratory and not calibrated against observed developments. Its
+parameters, including the tipping point θ_crit = 0.35, are defaults, not estimates. Until 26.12.2026 its diffusion
+term had the wrong sign; results produced before that date are not valid.
+
+The exploratory analysis of February 2026 (workstreams A to E: `eda_workstream_*.py`, their reports and data files,
+`load_eda_results.py`, the tables `dri.eda_*`) is withdrawn. It used an earlier CEI, and workstreams B and D counted
+three indicators in the wrong direction. Its results must not be cited.
 
 ## Data Sources
 
@@ -82,6 +88,7 @@ python run_all.py --source vdem           # needs the V-Dem CSV in data/vdem/
 python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI
 python run_all.py --score-only            # resilience index for Germany
 python -m csre.validate_cei --html        # checks and report in outputs/cei_validation/
+python -m pytest tests/                   # forecast model, no database; needs pytest, numpy, scipy
 streamlit run dashboard.py
 ```
 
@@ -102,7 +109,11 @@ the website: the code gives this fingerprint, the published yearly CEI and 75.4 
 - The build script of the website is not in the repository.
 - `ingestion/elections.py` contains the results for Germany since 1990 as typed-in values.
 
-**Known limits of the index** (from `csre.validate_cei`, nine indicators, 400 Kreise): the three indicators of
+**Known limits of the index.** CEI version 1 does not measure civic elasticity yet. Eight of its nine indicators
+describe social and economic conditions, and it shares them with the structural conditions of the Kreise (r = 0.87).
+It is a comparison of the Kreise at one point in time and says nothing about recovery after a shock.
+
+From `csre.validate_cei` (nine indicators, 400 Kreise): the three indicators of
 Normative Renegotiation (broadband, general practitioners, turnout) do not vary together (Cronbach's α −0.20), and
 those of Associational Regeneration hardly do (0.18). In Bridging Capital (0.75), basic income support and child poverty
 are almost the same measure (rank correlation 0.98). The dimension scores are summaries of different conditions.
