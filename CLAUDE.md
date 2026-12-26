@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Democratic Resilience Index (DRI)** with **CSRE (Civic Society Resilience and Elasticity)** extension. A sub-national indicator database and decision support system monitoring democratic health at the Kreis (NUTS-3 district) level across ~400 German Kreise.
 
-Built on the **Aquifer Model** — three temporal layers (surface/percolation/deep) plus a fourth **elasticity** layer added by CSRE measuring civil society's regeneration capacity (the Civic Elasticity Index).
+Built on the **Aquifer Model** — three temporal layers (surface/percolation/deep) plus a fourth **elasticity** layer added by CSRE for the Civic Elasticity Index (CEI). CEI version 1 describes social conditions and participation; it does not yet measure civil society's regeneration capacity.
 
 ## Common Commands
 
@@ -74,9 +74,9 @@ All tables live in the `dri` schema. Migrations are in `sql/` and run sequential
 
 Located in `csre/dss/`. Primary model is **BistableReactionDiffusion** (`models/bistable_rd.py`) — solves a PDE on the Kreis adjacency graph:
 ```
-∂θ/∂t = D·L·θ + f(θ; α, θ_r, θ_s) - S(t)
+∂θ/∂t = -D·L·θ + f(θ; α, θ_r, θ_s) - S(t)
 ```
-where θ is civic saturation [0,1], L is the graph Laplacian from PostGIS adjacency, and S(t) is scenario shocks. The **ProxemicBistableRD** wrapper (`models/proxemic_diffusion.py`) adds per-Kreis diffusivity modifiers based on Hall's proxemics theory.
+where θ is civic saturation [0,1], L is the graph Laplacian (degree minus adjacency) from PostGIS adjacency, and S(t) is scenario shocks. The **ProxemicBistableRD** wrapper (`models/proxemic_diffusion.py`) adds per-Kreis diffusivity modifiers based on Hall's proxemics theory.
 
 Alternative models: SIRCivic (compartmental), Zener (elasticity tensor). All implement the abstract `BaseModel` in `csre/dss/base.py`.
 

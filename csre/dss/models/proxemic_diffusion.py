@@ -528,7 +528,7 @@ class ProxemicBistableRD:
         """
         One explicit Euler step with proxemic κ applied to diffusion.
 
-        Replaces the homogeneous D·L·θ term with D·κ(i)·L·θ,
+        Replaces the homogeneous -D·L·θ term with -D·κ(i)·L·θ,
         where κ(i) is the per-Kreis proxemic conductivity modifier.
         """
         import numpy as np
@@ -569,11 +569,11 @@ class ProxemicBistableRD:
         else:
             L = np.zeros((n, n))
 
-        # ── Proxemic diffusion term: D × κ(i) × K_vg(i) × (L·θ)(i) ──
+        # ── Proxemic diffusion term: -D × κ(i) × K_vg(i) × (L·θ)(i) ──
         # Element-wise: each node i uses its own effective diffusivity
         D_eff = D * kappa * K_vg          # shape (n,)
-        Ltheta = L @ theta                 # standard Laplacian operator
-        diffusion = D_eff * Ltheta         # proxemic-weighted diffusion flux
+        Ltheta = L @ theta                 # L = degree - adjacency
+        diffusion = -D_eff * Ltheta        # minus sign: each Kreis moves toward its neighbours
 
         # ── Reaction term (unchanged from base model) ──────────────────
         from csre.dss.models.bistable_rd import cubic_bistable

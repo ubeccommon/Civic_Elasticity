@@ -1,4 +1,13 @@
 ============================================================
+  WITHDRAWN on 26 December 2026.
+  This report was calculated in February 2026 with an earlier CEI.
+  In workstreams B and D unemployment, basic income support (SGB II)
+  and child poverty counted in the wrong direction (error found on
+  21 December 2026). The results are not valid and must not be cited.
+  Current method: docs/csre_methodology.html
+============================================================
+
+============================================================
   CSRE EDA Workstream E — Configurational Analysis (fsQCA)
   2026-02-25 11:52:59
 ============================================================

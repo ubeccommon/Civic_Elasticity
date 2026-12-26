@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """
+WITHDRAWN on 26 December 2026: this script ranks the raw values of ce_unemployment_inv,
+ce_sgb2_inv and ce_child_poverty_inv as if they were already turned round. They are not, so
+high unemployment, SGB II and child poverty count as good. Do not use its results.
+
 CSRE EDA Results — Database Population Script
 ==============================================
 
