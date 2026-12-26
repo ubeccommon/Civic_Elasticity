@@ -633,8 +633,8 @@ def render_elasticity_trends(run_query):
     st.plotly_chart(fig, use_container_width=True)
     if len(cei_years) >= 2:
         st.caption("Yearly CEI: each of the 8 INKAR indicators ranked over all Kreis-years together, "
-                   "latest value within 4 years, mean of the three dimensions. Changes over time are real "
-                   "changes, not shifts in position among Kreise. It differs from the CEI on the Elasticity "
+                   "latest value within 4 years, mean of the three dimensions. The ranks show that a Kreis moved "
+                   "among all Kreis-years, not by how much. It differs from the CEI on the Elasticity "
                    "Map, which uses the latest data, ranks within one date and includes the association register. "
                    "Indicators that change in nearly all Kreise at the same time move the yearly CEI of all "
                    "Kreise together; the panels below show each indicator's own trend.")  # apply_civic_pages: trend caption
