@@ -151,3 +151,63 @@ def test_indicators_report_the_same_wave_speed(theta_crit, direction):
 
     assert indicators["wave_speed"] == pytest.approx(model.estimate_wave_speed(params))
     assert indicators["wave_direction"] == direction
+
+
+# ── Sub-steps ─────────────────────────────────────────────────────────
+
+def star_graph(n_leaves: int) -> KreisGraph:
+    """One Kreis in the middle that borders all the others."""
+    n = n_leaves + 1
+    adjacency = np.zeros((n, n))
+    adjacency[0, 1:] = adjacency[1:, 0] = 1
+    weights = adjacency / adjacency.sum(axis=1, keepdims=True)
+    return KreisGraph(
+        ags_codes=[f"{i:05d}" for i in range(n)],
+        adjacency=adjacency,
+        weights=weights,
+    )
+
+
+def test_n_substeps():
+    from csre.dss.models.bistable_rd import n_substeps
+
+    assert n_substeps(1.0, 0.05, 4) == 1        # 0.2: one step is enough
+    assert n_substeps(1.0, 0.05, 12) == 2       # 0.6: split in two
+    assert n_substeps(1.0, 0.5, 12) == 12       # the largest D the calibration allows
+    assert n_substeps(1.0, 0.0, 12) == 1        # no diffusion
+    assert n_substeps(1.0, 0.05, 0) == 1        # no neighbours
+
+
+@pytest.mark.parametrize("conductivity", [False, True])
+def test_large_diffusion_does_not_overshoot(conductivity):
+    # D = 0.5 and 8 neighbours: a single yearly Euler step would throw the middle
+    # Kreis far below its neighbours. With sub-steps it only moves toward them.
+    graph = star_graph(8)
+    model = BistableReactionDiffusion(graph=graph)
+    params = diffusion_only(model, conductivity=conductivity)
+    params.global_params["D"] = 0.5
+    before = np.full(9, 0.4)
+    before[0] = 0.8
+
+    after = model.step(state_of(before, graph), 1.0, params).to_vector("theta_c")
+
+    assert after[0] < before[0]
+    assert after[0] >= after[1:].max()           # still not below its neighbours
+    assert after.min() >= before.min() - 1e-12   # nothing leaves the starting range
+    assert after.max() <= before.max() + 1e-12
+
+
+def test_proxemic_step_with_large_diffusion_does_not_overshoot():
+    graph = star_graph(8)
+    model = ProxemicBistableRD(graph, ProxemicDiffusionModifier([]))
+    params = model.default_params()
+    params.global_params["r"] = 0.0
+    params.global_params["D"] = 0.5
+    before = np.full(9, 0.4)
+    before[0] = 0.8
+
+    after = model.step(state_of(before, graph), 1.0, params).to_vector("theta_c")
+
+    assert after[0] < before[0]
+    assert after[0] >= after[1:].max()
+    assert after.min() >= before.min() - 1e-12

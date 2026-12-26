@@ -39,18 +39,6 @@ try:
 except ImportError:
     _HAS_DSS = False
 
-# EDA — Phase 2 Workstream results (optional; requires migration 007 + load_eda_results.py)
-try:
-    from eda_dashboard_pages import (
-        render_eda_overview,
-        render_eda_crisis,
-        render_eda_recovery,
-        render_eda_phase3,
-    )
-    _HAS_EDA = True
-except ImportError:
-    _HAS_EDA = False
-
 
 
 
@@ -864,9 +852,6 @@ def main():
             pages += ["📊 Elasticity Map", "📈 Elasticity Trends",
                       "🔬 Resilience vs Elasticity",
                       "🔎 Indicator Explorer"]
-        if _HAS_EDA:
-            pages += ["📐 EDA: Typology", "⚡ EDA: Crisis Response",
-                      "📈 EDA: Recovery", "🎯 EDA: Phase 3 / QCA"]
         if _HAS_DSS:
             pages += ["🔮 Scenario Comparison", "🗺️ Forecast Map",
                       "🌊 Wave Analysis", "🔧 Sensitivity Explorer",
@@ -887,7 +872,6 @@ def main():
                    + "; credits on each page.")  # apply_civic_pages: footer v2
         st.caption("Model: Aquifer (Surface → Percolation → Deep)"
                    + (" + Elasticity" if _HAS_CSRE else ""))
-        st.caption("EDA: " + ("WS-A–E loaded" if _HAS_EDA else "run load_eda_results.py"))
         st.caption("Spatial: PostGIS + QGIS/MapServer ready")
 
     # ── Load data ─────────────────────────────────────────────────────────
@@ -1507,21 +1491,6 @@ def main():
 
     elif _HAS_CSRE and page == "🔎 Indicator Explorer":
         render_elasticity_indicators(run_query, make_choropleth, load_kreis_geojson)
-
-    # ══════════════════════════════════════════════════════════════════════
-    # PAGES: EDA WORKSTREAM RESULTS (Phase 2)
-    # ══════════════════════════════════════════════════════════════════════
-    elif _HAS_EDA and page == "📐 EDA: Typology":
-        render_eda_overview(run_query)
-
-    elif _HAS_EDA and page == "⚡ EDA: Crisis Response":
-        render_eda_crisis(run_query)
-
-    elif _HAS_EDA and page == "📈 EDA: Recovery":
-        render_eda_recovery(run_query)
-
-    elif _HAS_EDA and page == "🎯 EDA: Phase 3 / QCA":
-        render_eda_phase3(run_query)
 
     # ══════════════════════════════════════════════════════════════════════
     # PAGES: DSS — Decision Support System
