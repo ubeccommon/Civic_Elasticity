@@ -37,6 +37,9 @@ python -m csre.dss.demo
 # Dashboard
 streamlit run dashboard.py
 
+# Tests of the forecast model (no database)
+python -m pytest tests/
+
 # Diagnostics
 python -m csre.validate_cei
 python -m csre.diagnose_cei_dimensions
@@ -52,12 +55,13 @@ python -m csre.diagnose_cei_dimensions
 
 ### Database Schema (PostgreSQL + PostGIS)
 
-All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–008):
+All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–009, there is no 007):
 - **Core** (001): `regions`, `data_sources`, `indicators`, `observations`, `normalized_scores`, `layer_indices`
 - **Spatial views** (002–003): PostGIS geometry aggregation, materialized views (`mv_kreis_latest`, `mv_east_west`)
 - **CSRE** (004): `civic_elasticity_index`, `elasticity_dimension_map`, adds `'elasticity'` layer
 - **DSS** (005): `dss_model_params`, `dss_scenarios`, `dss_forecast_runs`, `dss_forecasts`
 - **Proxemics** (006): `proxemic_indicators`, `proxemic_diffusion_params`
+- **Removed** (007, 009): 007 held the tables of the February 2026 EDA, which is withdrawn; `009_drop_eda.sql` drops them from an existing database
 - **Published views** (008): `v_cei_kreis_only_3035` (website, WMS), `cei_kreis_yearly`, `resilience_vdem_compare`; `cei_exclusions` lists values that do not count in the CEI
 
 ### CSRE Five Phases
@@ -76,7 +80,7 @@ Located in `csre/dss/`. Primary model is **BistableReactionDiffusion** (`models/
 ```
 ∂θ/∂t = -D·L·θ + f(θ; α, θ_r, θ_s) - S(t)
 ```
-where θ is civic saturation [0,1], L is the graph Laplacian (degree minus adjacency) from PostGIS adjacency, and S(t) is scenario shocks. The **ProxemicBistableRD** wrapper (`models/proxemic_diffusion.py`) adds per-Kreis diffusivity modifiers based on Hall's proxemics theory.
+where θ is civic saturation [0,1], L is the graph Laplacian (degree minus adjacency) from PostGIS adjacency, and S(t) is scenario shocks. Each step is split into sub-steps (`n_substeps()`) so that the explicit scheme stays stable. The state θ is the structural conditions score (`dri.resilience_index`); the CEI shown with it is the published view `dri.v_cei_kreis_only_3035`, not `dri.civic_elasticity_index`. The **ProxemicBistableRD** wrapper (`models/proxemic_diffusion.py`) adds per-Kreis diffusivity modifiers based on Hall's proxemics theory.
 
 Alternative models: SIRCivic (compartmental), Zener (elasticity tensor). All implement the abstract `BaseModel` in `csre/dss/base.py`.
 

@@ -113,19 +113,18 @@ def load_system_state(year: Optional[int] = None) -> SystemState:
             )
             ags_index.append(ags)
 
-        # Load CEI scores if available
+        # CEI: the published index (website, WMS), one value per Kreis from the latest
+        # value of each indicator. Not dri.civic_elasticity_index, which also holds
+        # association data, Land-level copies and net migration in every Kreis.
         cur.execute("""
             SELECT
-                r.ags_code,
-                cei.cei_score,
-                cei.assoc_regen_score,
-                cei.bridging_capital_score,
-                cei.norm_renego_score
-            FROM dri.civic_elasticity_index cei
-            JOIN dri.regions r ON r.id = cei.region_id
-            WHERE r.level = 'kreis'
-              AND EXTRACT(YEAR FROM cei.observed_date) = %s
-        """, (year,))
+                ags_code,
+                cei_score,
+                assoc_regen_score,
+                bridging_capital_score,
+                norm_renego_score
+            FROM dri.v_cei_kreis_only_3035
+        """)
         for row in cur.fetchall():
             ags = row[0]
             if ags in kreise:

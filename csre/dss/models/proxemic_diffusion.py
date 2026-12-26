@@ -553,35 +553,47 @@ class ProxemicBistableRD:
         # κ vector aligned to state.ags_index
         kappa = self._modifier.compute_kappa_vector(state.ags_index)
 
-        # Van Genuchten conductivity (saturation-dependent)
-        if use_vg:
-            from csre.dss.models.bistable_rd import van_genuchten_conductivity
-            K_vg = van_genuchten_conductivity(
-                theta, K_s=K_s, theta_r=theta_r, theta_s=theta_s, n_vg=n_vg
-            )
-        else:
-            K_vg = np.ones(n)
+        from csre.dss.models.bistable_rd import (
+            cubic_bistable,
+            n_substeps,
+            van_genuchten_conductivity,
+        )
 
         # Graph Laplacian
         if (self._graph is not None and
                 self._graph.adjacency is not None):
             L = self._graph.laplacian()
+            degree_max = float(self._graph.adjacency.sum(axis=1).max())
         else:
             L = np.zeros((n, n))
+            degree_max = 0.0
 
-        # ── Proxemic diffusion term: -D × κ(i) × K_vg(i) × (L·θ)(i) ──
-        # Element-wise: each node i uses its own effective diffusivity
-        D_eff = D * kappa * K_vg          # shape (n,)
-        Ltheta = L @ theta                 # L = degree - adjacency
-        diffusion = -D_eff * Ltheta        # minus sign: each Kreis moves toward its neighbours
+        # Number of sub-steps that keeps the explicit step stable
+        d_max = D * float(np.max(kappa)) * (K_s if use_vg else 1.0)
+        n_sub = n_substeps(dt, d_max, degree_max)
+        dt_sub = dt / n_sub
 
-        # ── Reaction term (unchanged from base model) ──────────────────
-        from csre.dss.models.bistable_rd import cubic_bistable
-        reaction = cubic_bistable(theta, theta_crit, theta_r, theta_s, r)
+        theta_new = theta
+        for _ in range(n_sub):
+            # Van Genuchten conductivity (saturation-dependent)
+            if use_vg:
+                K_vg = van_genuchten_conductivity(
+                    theta_new, K_s=K_s, theta_r=theta_r, theta_s=theta_s, n_vg=n_vg
+                )
+            else:
+                K_vg = np.ones(n)
 
-        # ── Euler step ─────────────────────────────────────────────────
-        dtheta = dt * (diffusion + reaction)
-        theta_new = np.clip(theta + dtheta, 0.0, 1.0)
+            # ── Proxemic diffusion term: -D × κ(i) × K_vg(i) × (L·θ)(i) ──
+            # Element-wise: each node i uses its own effective diffusivity
+            D_eff = D * kappa * K_vg          # shape (n,)
+            Ltheta = L @ theta_new             # L = degree - adjacency
+            diffusion = -D_eff * Ltheta        # minus sign: each Kreis moves toward its neighbours
+
+            # ── Reaction term (unchanged from base model) ──────────────
+            reaction = cubic_bistable(theta_new, theta_crit, theta_r, theta_s, r)
+
+            # ── Euler sub-step ─────────────────────────────────────────
+            theta_new = np.clip(theta_new + dt_sub * (diffusion + reaction), 0.0, 1.0)
 
         # Reconstruct SystemState
         new_kreise = {}

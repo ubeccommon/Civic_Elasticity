@@ -45,11 +45,13 @@ AfD second-vote share, marked `neutral` and shown for context only.
 
 The decision support system (`csre/dss/`) is exploratory and not calibrated against observed developments. Its
 parameters, including the tipping point θ_crit = 0.35, are defaults, not estimates. Until 26.12.2026 its diffusion
-term had the wrong sign; results produced before that date are not valid.
+term had the wrong sign; results produced before that date are not valid. Its state variable is the structural
+conditions score of each Kreis; the CEI it shows beside it is the published one (`dri.v_cei_kreis_only_3035`).
 
-The exploratory analysis of February 2026 (workstreams A to E: `eda_workstream_*.py`, their reports and data files,
-`load_eda_results.py`, the tables `dri.eda_*`) is withdrawn. It used an earlier CEI, and workstreams B and D counted
-three indicators in the wrong direction. Its results must not be cited.
+The exploratory analysis of February 2026 (workstreams A to E) is withdrawn and no longer in this repository. It used
+an earlier CEI, and workstreams B and D counted three indicators in the wrong direction. Its results must not be
+cited. The files were last contained in commit c6eb583; `sql/009_drop_eda.sql` removes its tables from an existing
+database.
 
 ## Data Sources
 

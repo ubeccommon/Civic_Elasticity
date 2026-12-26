@@ -116,6 +116,28 @@ def van_genuchten_conductivity(theta: np.ndarray, K_s: float = 1.0,
     return K_s * K_r
 
 
+def n_substeps(dt: float, d_max: float, degree_max: float,
+               limit: float = 0.5) -> int:
+    """Number of equal sub-steps that keeps the explicit Euler step stable.
+
+    Diffusion on a graph is stable while dt · D · (largest neighbour count)
+    stays below 1; above that, values overshoot their neighbours and start
+    to oscillate. The step is split so that this product is at most `limit`.
+
+    Parameters
+    ----------
+    dt : float
+        Length of the full step (years).
+    d_max : float
+        Largest diffusion coefficient any Kreis can have in this step.
+    degree_max : float
+        Largest number of neighbours of any Kreis in the graph.
+    """
+    if dt <= 0 or d_max <= 0 or degree_max <= 0:
+        return 1
+    return max(1, int(np.ceil(dt * d_max * degree_max / limit)))
+
+
 # ── Main Model Class ──────────────────────────────────────────────────
 
 class BistableReactionDiffusion(SpatialModel):
@@ -268,7 +290,8 @@ class BistableReactionDiffusion(SpatialModel):
     ) -> SystemState:
         """Advance the full spatial system by one time step.
 
-        Uses explicit Euler integration on the graph Laplacian:
+        Uses explicit Euler integration on the graph Laplacian, split into
+        as many equal sub-steps as n_substeps() asks for:
 
             θ(t+dt) = θ(t) + dt · [-D·K(θ)·L·θ + f(θ) + S]
 
@@ -300,32 +323,37 @@ class BistableReactionDiffusion(SpatialModel):
             if ags in params.per_kreis:
                 theta_r_vec[i] = params.per_kreis[ags].get("theta_r", theta_r)
 
-        # Reaction term: local dynamics
-        reaction = cubic_bistable(theta, theta_crit, theta_r_vec, theta_s, r)
-
-        # Diffusion term: spatial coupling
+        # Laplacian, and the number of sub-steps that keeps the step stable
         if self.graph is not None:
             L = self.graph.laplacian()
+            degree_max = float(self.graph.adjacency.sum(axis=1).max())
+        else:
+            L = None
+            degree_max = 0.0
+        d_max = D * K_s if use_vg else D
+        n_sub = n_substeps(dt, d_max, degree_max)
+        dt_sub = dt / n_sub
 
-            if use_vg:
+        # Scenario shocks are applied to the state before step() is called.
+        theta_new = theta
+        for _ in range(n_sub):
+            # Reaction term: local dynamics
+            reaction = cubic_bistable(theta_new, theta_crit, theta_r_vec, theta_s, r)
+
+            # Diffusion term: spatial coupling
+            if L is None:
+                diffusion = np.zeros_like(theta_new)
+            elif use_vg:
                 # Saturation-dependent diffusion
                 K_rel = van_genuchten_conductivity(
-                    theta, K_s, theta_r, theta_s, n_vg
+                    theta_new, K_s, theta_r, theta_s, n_vg
                 )
-                diffusion = -D * K_rel * (L @ theta)
+                diffusion = -D * K_rel * (L @ theta_new)
             else:
-                diffusion = -D * (L @ theta)
-        else:
-            diffusion = np.zeros_like(theta)
+                diffusion = -D * (L @ theta_new)
 
-        # Source/sink term (from scenario interventions — applied externally)
-        source = np.zeros_like(theta)
-
-        # Euler step
-        theta_new = theta + dt * (diffusion + reaction + source)
-
-        # Clamp to [0, 1]
-        theta_new = np.clip(theta_new, 0.0, 1.0)
+            # Euler sub-step, clamped to [0, 1]
+            theta_new = np.clip(theta_new + dt_sub * (diffusion + reaction), 0.0, 1.0)
 
         # Build new state
         new_state = copy.deepcopy(state)

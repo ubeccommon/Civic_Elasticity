@@ -174,9 +174,8 @@ def _load_resilience_snapshot(_run_query):
         FROM dri.resilience_index ri
         JOIN dri.regions r ON r.id = ri.region_id
         LEFT JOIN dri.regions p ON p.ags_code = LEFT(r.ags_code, 2) AND p.level = 'land'
-        LEFT JOIN dri.civic_elasticity_index cei
-            ON cei.region_id = ri.region_id
-            AND EXTRACT(YEAR FROM cei.observed_date) = EXTRACT(YEAR FROM ri.observed_date)
+        LEFT JOIN dri.v_cei_kreis_only_3035 cei   -- the published CEI
+            ON cei.ags_code = r.ags_code
         WHERE r.level = 'kreis'
           AND ri.observed_date = (
               SELECT MAX(observed_date) FROM dri.resilience_index ri2
