@@ -26,6 +26,8 @@ python -m csre.run_csre --phase1           # Derive INKAR proxies
 python -m csre.run_csre --phase2           # Bundestag elections per Kreis and Land
 python -m csre.run_csre --score            # Normalize + compute CEI
 python -m csre.run_csre --yearly           # Yearly CEI 2017-2023
+python -m csre.run_csre --panel            # Kreis panel on fixed scales
+python -m csre.models.panel --check        # Compare the stored panel with its sources
 python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom CEI weights
 
 # DSS calibration + forecast
@@ -37,7 +39,7 @@ python -m csre.dss.demo
 # Dashboard
 streamlit run dashboard.py
 
-# Tests of the forecast model (no database)
+# Tests of the forecast model and the Kreis panel (no database)
 python -m pytest tests/
 
 # Diagnostics
@@ -55,7 +57,7 @@ python -m csre.diagnose_cei_dimensions
 
 ### Database Schema (PostgreSQL + PostGIS)
 
-All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–009, there is no 007):
+All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–010, there is no 007):
 - **Core** (001): `regions`, `data_sources`, `indicators`, `observations`, `normalized_scores`, `layer_indices`
 - **Spatial views** (002–003): PostGIS geometry aggregation, materialized views (`mv_kreis_latest`, `mv_east_west`)
 - **CSRE** (004): `civic_elasticity_index`, `elasticity_dimension_map`, adds `'elasticity'` layer
@@ -63,6 +65,7 @@ All tables live in the `dri` schema. Migrations are in `sql/` and run sequential
 - **Proxemics** (006): `proxemic_indicators`, `proxemic_diffusion_params`
 - **Removed** (007, 009): 007 held the tables of the February 2026 EDA, which is withdrawn; `009_drop_eda.sql` drops them from an existing database
 - **Published views** (008): `v_cei_kreis_only_3035` (website, WMS), `cei_kreis_yearly`, `resilience_vdem_compare`; `cei_exclusions` lists values that do not count in the CEI
+- **Kreis panel** (010): `kreis_panel` holds the eight INKAR indicators per Kreis and own year as z against 2017, `kreis_panel_scale` the transform, reference mean and SD of each. Use it for every time series; percent ranks are for maps only. Filled by `csre/models/panel.py`
 
 ### CSRE Five Phases
 

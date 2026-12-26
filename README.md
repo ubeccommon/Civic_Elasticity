@@ -59,7 +59,7 @@ database.
 |---|---|---|
 | INKAR 2025 (BBSR Bonn) | Economy, social conditions, population, broadband, physicians | Kreise |
 | Die Bundeswahlleiterin | Turnout; party fragmentation and AfD share as context | Germany, Länder; turnout also Kreise |
-| Eurostat | Gini coefficient | Germany |
+| Eurostat | Gini coefficient; GDP deflator for the Kreis panel | Germany |
 | V-Dem v16 | Democracy indices | Germany |
 | BKG VG250 | Boundaries | Kreise, Länder |
 | Deutscher Freiwilligensurvey | Volunteering | Länder |
@@ -87,10 +87,10 @@ python run_all.py --source inkar          # downloads INKAR 2025 (1.2 GB)
 python run_all.py --source elections      # Germany since 1990
 python run_all.py --source eurostat
 python run_all.py --source vdem           # needs the V-Dem CSV in data/vdem/
-python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI
+python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI, Kreis panel
 python run_all.py --score-only            # resilience index for Germany
 python -m csre.validate_cei --html        # checks and report in outputs/cei_validation/
-python -m pytest tests/                   # forecast model, no database; needs pytest, numpy, scipy
+python -m pytest tests/                   # forecast model and Kreis panel, no database; needs pytest, numpy, scipy
 streamlit run dashboard.py
 ```
 
@@ -121,6 +121,30 @@ those of Associational Regeneration hardly do (0.18). In Bridging Capital (0.75)
 are almost the same measure (rank correlation 0.98). The dimension scores are summaries of different conditions.
 Full report of 21.12.2026: `docs/validation/cei_report_2026-12-21.html`.
 
+## Kreis panel on fixed scales
+
+`dri.kreis_panel` holds the eight INKAR indicators per Kreis and year, 1995 to 2023, for trend analysis. Ranks do not
+show how much a value changed; here each value is measured in standard deviations from the mean of 2017. GDP per capita is at constant 2020 prices.
+Every value stands in its own year, and gaps stay empty. The CEI does not use the panel.
+
+```bash
+psql -v ON_ERROR_STOP=1 -f sql/010_kreis_panel.sql   # existing database only; setup_db.py includes it
+python -m csre.models.panel                          # rebuild
+python -m csre.models.panel --check                  # compare with the sources, writes nothing
+```
+
+Known limits, also in `dri.kreis_panel_scale.note`:
+
+- **Broadband** has no values for 2018 and 2019 and a break between 2021 and 2022, when the share falls in 333 of 400 Kreise.
+  The survey method of the source, the Breitbandatlas, was changed in 2022
+  ([IHK Hannover 2026, p. 4](https://www.ihk.de/blueprint/servlet/resource/blob/7098334/6903758cf0edecc0f6a2be2ec940a0b7/standortanalyse-breitband-2026-data.pdf));
+  since then it rests on mandatory deliveries per address
+  ([Bundesnetzagentur](https://www.bundesnetzagentur.de/SharedDocs/Pressemitteilungen/DE/2024/20240624_Breitband.html)).
+- **Net migration** covers moves within Germany only. It cannot measure arrivals from abroad.
+- **Child poverty** starts in 2016, so it has no value before the arrivals of 2015.
+- **One GDP deflator** serves all Kreise; there is none per Kreis.
+- A higher z is a higher value, not a better one. Differences between Kreise are not causes.
+
 ## Licence
 
 - **Code:** MIT – see [LICENSE](LICENSE).
@@ -130,8 +154,8 @@ Full report of 21.12.2026: `docs/validation/cei_report_2026-12-21.html`.
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as the V-Dem licence requires.
   Coppedge et al. 2026, V-Dem Country-Year Dataset v16, doi:10.23696/vdemds26.
 - **Source data** keeps its own terms and, except for the election files in `official_data/btw/`
-  (© Die Bundeswahlleiterin, dl-de/by-2-0), is not part of this repository: INKAR (BBSR Bonn), VG250
-  (© GeoBasis-DE / BKG, dl-de/by-2-0), Die Bundeswahlleiterin, Eurostat, Deutscher Freiwilligensurvey,
+  (© Die Bundeswahlleiterin, dl-de/by-2-0) and the GDP deflator in `official_data/deflator/` (Source: Eurostat),
+  is not part of this repository: INKAR (BBSR Bonn), VG250 (© GeoBasis-DE / BKG, dl-de/by-2-0), Die Bundeswahlleiterin, Eurostat, Deutscher Freiwilligensurvey,
   Mehr Demokratie e.V., OffeneRegister.de. Credit each source as its provider asks.
 
 Secrets (database and API credentials) go in a local `.env`, never into the repository; copy

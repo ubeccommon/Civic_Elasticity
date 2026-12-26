@@ -2,7 +2,7 @@
 CSRE Pipeline Orchestrator.
 
 Usage:
-    python -m csre.run_csre                     # Phases 1 and 2, score, yearly CEI
+    python -m csre.run_csre                     # Phases 1 and 2, score, yearly CEI, Kreis panel
     python -m csre.run_csre --migrate           # Schema migration only (004)
     python -m csre.run_csre --migrate-proxemics # Phase 5 schema migration (006)
     python -m csre.run_csre --phase1            # Derive INKAR proxies
@@ -19,6 +19,7 @@ Usage:
     python -m csre.run_csre --kappa             # Compute/refresh κ from existing OSM data
     python -m csre.run_csre --score             # Normalize + compute CEI
     python -m csre.run_csre --yearly            # Yearly CEI 2017-2023 (INKAR indicators)
+    python -m csre.run_csre --panel             # Kreis panel on fixed scales (needs sql/010)
     python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom dimension weights
 
 Phase 5 ingests three OSM/Overpass-derived spatial opportunity indicators at
@@ -274,6 +275,7 @@ def run_csre_pipeline(
     kappa=False,
     kappa_recompute=False,
     yearly=True,
+    panel=True,
 ):
     """Run the full CSRE pipeline."""
     print("\n" + "=" * 60)
@@ -388,6 +390,12 @@ def run_csre_pipeline(
         from csre.models.cei_yearly import compute_cei_yearly
         compute_cei_yearly()
 
+    # Step 7: Kreis panel on fixed scales
+    if panel:
+        print("\n── Step 7: Kreis panel ──")
+        from csre.models.panel import compute_panel
+        compute_panel()
+
     elapsed = time.time() - t0
     print(f"\n{'='*60}")
     print(f"CSRE pipeline completed in {elapsed:.1f}s")
@@ -445,6 +453,8 @@ Examples:
                         help="Run normalization + CEI scoring only")
     parser.add_argument("--yearly", action="store_true",
                         help="Compute the yearly CEI (dri.cei_kreis_yearly) only")
+    parser.add_argument("--panel", action="store_true",
+                        help="Rebuild the Kreis panel on fixed scales (dri.kreis_panel) only")
     parser.add_argument("--weights", nargs=3, type=float, default=None,
                         metavar=("AR", "BC", "NR"),
                         help="CEI dimension weights "
@@ -494,6 +504,7 @@ Examples:
         args.kappa,
         args.score,
         args.yearly,
+        args.panel,
     ]
     run_all = not any(explicit_flags)
 
@@ -551,6 +562,10 @@ Examples:
     elif args.yearly and not run_all:
         from csre.models.cei_yearly import compute_cei_yearly
         compute_cei_yearly()
+
+    elif args.panel and not run_all:
+        from csre.models.panel import compute_panel
+        compute_panel()
 
     elif args.score and not run_all:
         run_normalization(method=args.norm_method)
