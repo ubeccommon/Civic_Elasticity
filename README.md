@@ -23,9 +23,14 @@ aquifer (structural foundations).
 
 ## Status
 
-Working prototype, December 2026. Public website: https://csre.ubec.network (13 of 22 pages online, the others
-in preparation). The website is a static build from the same database; its build script is not in this
-repository yet.
+Working prototype, December 2026. Public website: https://csre.ubec.network (16 of 21 pages online; the five pages of
+the decision support system are in preparation). The website is a static build from the same database; its build
+script is not in this repository yet.
+
+Three pages of the website are descriptive analyses computed in the browser from the published series: "Crisis and
+Recovery" (GDP per capita and unemployment around 2008/09 and 2020), "Types of Kreise" (social situation against
+economic strength and density) and "Change of Turnout" (Bundestag elections 2017, 2021, 2025). They describe
+conditions and participation; none of them tests whether civic elasticity helps a Kreis to recover.
 
 Three measures, for different questions:
 
