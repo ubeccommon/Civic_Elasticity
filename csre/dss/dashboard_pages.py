@@ -1696,11 +1696,11 @@ def _run_proxemic_simulation(D_base, theta_crit, theta_r, theta_s, r,
 
     for _ in range(n_steps):
         # Homogeneous
-        dth_hom  = dt * (D_base * (L @ theta_hom)  + reaction(theta_hom))
+        dth_hom  = dt * (-D_base * (L @ theta_hom)  + reaction(theta_hom))
         theta_hom  = np.clip(theta_hom  + dth_hom,  0, 1)
 
         # Proxemic: D_eff(i) = D_base × κ(i)
-        dth_prox = dt * (D_base * kappa * (L @ theta_prox) + reaction(theta_prox))
+        dth_prox = dt * (-D_base * kappa * (L @ theta_prox) + reaction(theta_prox))
         theta_prox = np.clip(theta_prox + dth_prox, 0, 1)
 
         mean_hom.append(theta_hom.mean())

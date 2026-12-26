@@ -6,12 +6,13 @@ The core forecasting engine of the CSRE Decision Support System.
 
 Solves the bistable reaction-diffusion equation on the Kreis spatial graph:
 
-    ∂θ/∂t = D · L·θ + f(θ; α, θ_r, θ_s)  -  S(t)
+    ∂θ/∂t = -D · L·θ + f(θ; α, θ_r, θ_s)  -  S(t)
 
 where:
     θ(i,t)   = civic saturation of Kreis i at time t  ∈ [0, 1]
     D         = diffusion coefficient (inter-Kreis civic signal transmission)
-    L         = graph Laplacian (spatial coupling from PostGIS adjacency)
+    L         = graph Laplacian, degree minus adjacency (spatial coupling from
+                PostGIS adjacency); -L·θ moves each Kreis toward its neighbours
     f(θ)      = bistable reaction term (local civic dynamics)
     S(t)      = external shock source/sink (scenario interventions)
 
@@ -121,7 +122,7 @@ class BistableReactionDiffusion(SpatialModel):
     """Bistable reaction-diffusion model on the Kreis spatial graph.
 
     The primary forecasting engine of the CSRE Decision Support System.
-    Solves  ∂θ/∂t = D·K(θ)·L·θ + f(θ) + S(t)  via explicit Euler
+    Solves  ∂θ/∂t = -D·K(θ)·L·θ + f(θ) + S(t)  via explicit Euler
     on the graph Laplacian.
 
     Forecasting capabilities:
@@ -269,10 +270,12 @@ class BistableReactionDiffusion(SpatialModel):
 
         Uses explicit Euler integration on the graph Laplacian:
 
-            θ(t+dt) = θ(t) + dt · [D·K(θ)·L·θ + f(θ) + S]
+            θ(t+dt) = θ(t) + dt · [-D·K(θ)·L·θ + f(θ) + S]
 
-        where L is the graph Laplacian and K(θ) is the van Genuchten
-        saturation-dependent conductivity.
+        where L is the graph Laplacian (degree minus adjacency) and K(θ) is
+        the van Genuchten saturation-dependent conductivity. The minus sign
+        makes the term a diffusion: (L·θ)_i is the sum of θ_i - θ_j over the
+        neighbours j, so a Kreis above its neighbours moves down.
         """
         g = params.global_params
         D = g["D"]
@@ -309,9 +312,9 @@ class BistableReactionDiffusion(SpatialModel):
                 K_rel = van_genuchten_conductivity(
                     theta, K_s, theta_r, theta_s, n_vg
                 )
-                diffusion = D * K_rel * (L @ theta)
+                diffusion = -D * K_rel * (L @ theta)
             else:
-                diffusion = D * (L @ theta)
+                diffusion = -D * (L @ theta)
         else:
             diffusion = np.zeros_like(theta)
 
@@ -404,6 +407,7 @@ class BistableReactionDiffusion(SpatialModel):
         theta_r = g["theta_r"]
         theta_s = g["theta_s"]
         D = g["D"]
+        r = g["r"]
 
         valid = ~np.isnan(theta)
         theta_v = theta[valid]
@@ -430,15 +434,20 @@ class BistableReactionDiffusion(SpatialModel):
         indicators["vulnerability_zone"] = vulnerable_ags
         indicators["n_vulnerable"] = len(vulnerable_ags)
 
-        # Theoretical wave speed for cubic bistable:
-        #   c = √(2D) · (θ_s + θ_r - 2·θ_crit) / √(2·(θ_s - θ_r))
-        # Positive c = depletion front advancing; negative = recovery
+        # Theoretical wave speed for the cubic bistable term, the same formula
+        # as estimate_wave_speed():
+        #   c = √(D·r/2) · (θ_s + θ_r - 2·θ_crit)
+        # c > 0: the high state advances (recovery); c < 0: depletion; c = 0: front at rest
         delta = theta_s - theta_r
-        if delta > 0 and D > 0:
-            c = np.sqrt(2 * D) * (theta_s + theta_r - 2 * theta_crit) / \
-                np.sqrt(2 * delta)
+        if delta > 0 and D > 0 and r > 0:
+            c = np.sqrt(D * r / 2) * (theta_s + theta_r - 2 * theta_crit)
             indicators["wave_speed"] = float(c)
-            indicators["wave_direction"] = "recovery" if c > 0 else "depletion"
+            if c > 0:
+                indicators["wave_direction"] = "recovery"
+            elif c < 0:
+                indicators["wave_direction"] = "depletion"
+            else:
+                indicators["wave_direction"] = "stationary"
         else:
             indicators["wave_speed"] = 0.0
             indicators["wave_direction"] = "stationary"

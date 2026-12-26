@@ -74,9 +74,9 @@ All tables live in the `dri` schema. Migrations are in `sql/` and run sequential
 
 Located in `csre/dss/`. Primary model is **BistableReactionDiffusion** (`models/bistable_rd.py`) — solves a PDE on the Kreis adjacency graph:
 ```
-∂θ/∂t = D·L·θ + f(θ; α, θ_r, θ_s) - S(t)
+∂θ/∂t = -D·L·θ + f(θ; α, θ_r, θ_s) - S(t)
 ```
-where θ is civic saturation [0,1], L is the graph Laplacian from PostGIS adjacency, and S(t) is scenario shocks. The **ProxemicBistableRD** wrapper (`models/proxemic_diffusion.py`) adds per-Kreis diffusivity modifiers based on Hall's proxemics theory.
+where θ is civic saturation [0,1], L is the graph Laplacian (degree minus adjacency) from PostGIS adjacency, and S(t) is scenario shocks. The **ProxemicBistableRD** wrapper (`models/proxemic_diffusion.py`) adds per-Kreis diffusivity modifiers based on Hall's proxemics theory.
 
 Alternative models: SIRCivic (compartmental), Zener (elasticity tensor). All implement the abstract `BaseModel` in `csre/dss/base.py`.
 

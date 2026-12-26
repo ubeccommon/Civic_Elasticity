@@ -1,5 +1,10 @@
 # CSRE Decision Support System — Architecture & Design
 
+> **Status, 26 December 2026.** The decision support system is exploratory and not calibrated. All parameter
+> values in this document, including θ_crit = 0.35, are defaults set before any calibration, not estimates.
+> The results in sections 4.3 and 4.4 come from a synthetic 50-node demo that ran before the sign of the
+> diffusion term was corrected on 26.12.2026. They are not findings about German Kreise.
+
 ## 1. From Exploration to Decision Support
 
 The CSRE platform to date has been a **monitoring and exploration** system: ingest open data, normalize it, layer it into the Aquifer Model, and let the analyst explore patterns. The DSS extends this into **forecasting, scenario analysis, and intervention modeling** — the step from "what happened" and "what is happening" to "what will happen if we do X."
@@ -91,7 +96,7 @@ csre/dss/
 The model solves on the Kreis spatial graph:
 
 ```
-∂θ/∂t = D · K(θ) · L·θ  +  f(θ; θ_crit, θ_r, θ_s)  +  S(t)
+∂θ/∂t = −D · K(θ) · L·θ  +  f(θ; θ_crit, θ_r, θ_s)  +  S(t)
          ─────────────       ──────────────────────       ────
          diffusion           reaction (local dynamics)    shocks
          (spatial coupling)  (bistable attractor)         (scenarios)
@@ -139,7 +144,7 @@ N_crit ~ π · (D/r) / (θ_crit − θ_mid)²
 
 The demo estimated ~35 Kreise — a substantial simultaneous shock is needed to trigger cascade under baseline parameters.
 
-**Spatial autocorrelation.** Moran's I = 0.823 in the demo confirms strong spatial clustering of civic capacity, validating the spatial diffusion assumption.
+**Spatial autocorrelation.** Moran's I = 0.823 in the demo describes the synthetic data of the demo. It is not evidence for spatial diffusion among Kreise.
 
 ### 4.4 Demo Results
 
