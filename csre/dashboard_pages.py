@@ -562,6 +562,11 @@ def render_elasticity_trends(run_query):
     if ind.empty or kreise.empty:
         st.warning("No data available.")
         return
+    if len(cei_years) >= 2:
+        st.info("**The yearly CEI does not measure a trend.** It is built from ranks, which show that a Kreis moved but "
+                "not by how much, and it counts GDP per capita in current prices, so inflation alone raises it. Do not "
+                "read its slope as a change in civic elasticity. It will be replaced by values on a fixed scale. The "
+                "indicator panels show measured values.")
     ind = ind[~ind["indicator_key"].isin(CEI_LAND_LEVEL) & (ind["n_years"] >= 2)]
     dim_names = {k: v[1] for k, v in DIMENSION_TEXT.items()}
     dims = [d for d in dim_names if d in set(ind["dimension"])]
