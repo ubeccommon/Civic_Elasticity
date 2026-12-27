@@ -96,7 +96,7 @@ python run_all.py --source vdem           # needs the V-Dem CSV in data/vdem/
 python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI, both panels
 python run_all.py --score-only            # resilience index for Germany
 python -m csre.validate_cei --html        # checks and report in outputs/cei_validation/
-python -m pytest tests/                   # forecast model, panels and backtest, no database; needs pytest, numpy, scipy
+python -m pytest tests/                   # models, panels, backtest and shocks, no database; needs pytest, numpy, scipy
 streamlit run dashboard.py
 ```
 
@@ -227,6 +227,40 @@ Known limits:
   not a forecast of turnout.
 - **One year ahead is a nowcast:** INKAR ends in 2023, GDP in 2022.
 - **Revised data:** the backtest uses the values published today. Real errors would be larger.
+
+## Economic shock response
+
+`csre/models/shock.py` measures how unemployment and real GDP per capita changed after the crisis of 2009 and after
+COVID-19, against the last year before each shock. Both are economic. **This is not civic elasticity.**
+
+```bash
+psql -v ON_ERROR_STOP=1 -f sql/013_shock_response.sql   # existing database only; setup_db.py includes it
+python -m csre.models.shock                             # needs both panels; prints the results
+python -m csre.models.shock --check                     # compare with a new calculation, writes nothing
+```
+
+| Mean of the Kreise | Unemployment, 2009 | Unemployment, 2020 | Real GDP per capita, 2009 | Real GDP per capita, 2020 |
+|---|---|---|---|---|
+| First year | +0.36 points | +0.79 points | −5.5 % | −3.7 % |
+| Back at the old level | 2010 | not by 2021 | 2011 | 2022 |
+| Kreise that were worse | 300 | 398 | 377 | 356 |
+| Differences between Kreise beyond ordinary years | 59 % | 0 % | 34 % | 0 % |
+| The same against 2013 to 2019 only | 72 % | 22 % | 55 % | 16 % |
+
+The last two rows are shares of variance, with the level before the shock, East and population density held constant.
+Kreise that did worse in 2009 tended to do worse in 2020 as well (correlation 0.34 for unemployment, 0.33 for GDP), so
+the differences are not all chance. They are too small for a ranking.
+
+Known limits:
+
+- **Values of single Kreise are for internal use.** There is no half-life per Kreis: the noise does not allow it.
+- **Unemployment in 2022 and 2023 does not count.** From June 2022 refugees from Ukraine count as unemployed, without a loss of
+  jobs ([Land Baden-Württemberg](https://www.baden-wuerttemberg.de/de/service/presse/pressemitteilung/pid/mehr-arbeitslose-wegen-einbeziehung-von-ukraine-fluechtlingen)).
+- **Everyone was hit at once,** so there is no unaffected group. Differences between Kreise are not causes.
+- **The old level is not the old trend.** Unemployment was falling before 2009: against the trend of the three years before, it
+  was 1.7 points too high in 2009, not 0.4.
+- **Two shocks are two cases.** Short-time work and the industries of a Kreis are not in the data.
+- **Turnout:** no stable link between the response of a Kreis and its later turnout.
 
 ## Licence
 
