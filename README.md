@@ -65,6 +65,7 @@ database.
 | INKAR 2025 (BBSR Bonn) | Economy, social conditions, population, broadband, physicians | Kreise |
 | Die Bundeswahlleiterin | Turnout; party fragmentation and AfD share as context | Germany, Länder; turnout also Kreise |
 | Eurostat | Gini coefficient; GDP deflator for the Kreis panel | Germany |
+| GERDA | Turnout panel since 1990; not in the published indices | Kreise |
 | V-Dem v16 | Democracy indices | Germany |
 | BKG VG250 | Boundaries | Kreise, Länder |
 | Deutscher Freiwilligensurvey | Volunteering | Länder |
@@ -92,10 +93,10 @@ python run_all.py --source inkar          # downloads INKAR 2025 (1.2 GB)
 python run_all.py --source elections      # Germany since 1990
 python run_all.py --source eurostat
 python run_all.py --source vdem           # needs the V-Dem CSV in data/vdem/
-python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI, Kreis panel
+python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI, both panels
 python run_all.py --score-only            # resilience index for Germany
 python -m csre.validate_cei --html        # checks and report in outputs/cei_validation/
-python -m pytest tests/                   # forecast model and Kreis panel, no database; needs pytest, numpy, scipy
+python -m pytest tests/                   # forecast model and panels, no database; needs pytest, numpy, scipy
 streamlit run dashboard.py
 ```
 
@@ -150,6 +151,41 @@ Known limits, also in `dri.kreis_panel_scale.note`:
 - **One GDP deflator** serves all Kreise; there is none per Kreis.
 - A higher z is a higher value, not a better one. Differences between Kreise are not causes.
 
+## Turnout panel
+
+`dri.turnout_panel` holds turnout per Kreis in Bundestag, European and Landtag elections since 1990, on the 400 Kreise
+of INKAR for all years: 8,601 rows, of which 8,057 count. `dri.turnout_election` lists all 153 elections with the
+official result. The view `dri.v_turnout_deviation` compares each Kreis with the same election elsewhere. The CEI does
+not use the panel, and it holds no votes for parties.
+
+The source is GERDA, the [German Election Database](https://github.com/awiedem/german_election_data). Its files are not in
+this repository. Take them from commit `5d042a48af6b97e7b300c0ebe3816993ba16ac2f`; other versions are refused.
+
+```bash
+G=https://media.githubusercontent.com/media/awiedem/german_election_data/5d042a48af6b97e7b300c0ebe3816993ba16ac2f/data
+mkdir -p data/gerda && cd data/gerda
+curl -fLO $G/federal_elections/county_level/final/federal_cty_harm.csv
+curl -fLO $G/european_elections/final/european_muni_harm.csv
+curl -fLO $G/state_elections/final/state_harm_23.csv && cd ../..
+psql -v ON_ERROR_STOP=1 -f sql/011_turnout_panel.sql   # existing database only; setup_db.py includes it
+python -m csre.ingestion.turnout_panel --files         # check the files in data/gerda/ (or GERDA_DIR), no database
+python -m csre.ingestion.turnout_panel                 # rebuild
+python -m csre.ingestion.turnout_panel --check         # compare with the files, writes nothing
+```
+
+Known limits:
+
+- **Rheinland-Pfalz 1991 to 2016** has no values in the source, **Bayern 1994 to 2013** no eligible persons.
+- **Brandenburg 1990, 1994 and 1999**, **Mecklenburg-Vorpommern 1990** and, in Sachsen 2004, **Leipzig and
+  Nordsachsen** are incomplete and do not count.
+- **Missing elections:** European before 2009, Schleswig-Holstein 1992 and Thüringen 1990.
+- **Postal votes** were partly counted outside the Gemeinde. GERDA allocates them, so some Kreis values are estimates.
+- **Same day:** another Bundestag, European or Landtag election is recorded, municipal elections are not.
+- **Voting age** fell to 16 in some elections, see `dri.turnout_election.min_age`.
+- **Baden-Württemberg:** voters are up to 0.2 % below the official result; the reason is not known.
+- **Thüringen 2017:** six Kreise differ from the turnout used in the CEI, because they exchanged Gemeinden later. GERDA
+  puts them on today's boundaries.
+
 ## Licence
 
 - **Code:** MIT – see [LICENSE](LICENSE).
@@ -159,9 +195,12 @@ Known limits, also in `dri.kreis_panel_scale.note`:
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as the V-Dem licence requires.
   Coppedge et al. 2026, V-Dem Country-Year Dataset v16, doi:10.23696/vdemds26.
 - **Source data** keeps its own terms and, except for the election files in `official_data/btw/`
-  (© Die Bundeswahlleiterin, dl-de/by-2-0) and the GDP deflator in `official_data/deflator/` (Source: Eurostat),
+  (© Die Bundeswahlleiterin, dl-de/by-2-0), the totals in `official_data/elections/` and the GDP deflator in
+  `official_data/deflator/` (Source: Eurostat),
   is not part of this repository: INKAR (BBSR Bonn), VG250 (© GeoBasis-DE / BKG, dl-de/by-2-0), Die Bundeswahlleiterin, Eurostat, Deutscher Freiwilligensurvey,
-  Mehr Demokratie e.V., OffeneRegister.de. Credit each source as its provider asks.
+  Mehr Demokratie e.V., OffeneRegister.de, GERDA (Heddesheimer, Hilbig, Sichart and Wiedemann 2025,
+  doi:10.1038/s41597-025-04811-5; federal elections CC BY 4.0, for the others the terms are not clear, so they are for
+  internal use). Credit each source as its provider asks.
 
 Secrets (database and API credentials) go in a local `.env`, never into the repository; copy
 `.env.example` and fill it in.
