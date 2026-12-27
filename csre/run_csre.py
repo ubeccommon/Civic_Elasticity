@@ -22,6 +22,7 @@ Usage:
     python -m csre.run_csre --panel             # Kreis panel on fixed scales (needs sql/010)
     python -m csre.run_csre --turnout           # Turnout per Kreis and election (needs sql/011 and data/gerda/)
     python -m csre.run_csre --backtest          # Backtest with baselines (needs sql/012 and both panels; not in the full run)
+    python -m csre.run_csre --shocks            # Economic shock response (needs sql/013 and both panels; not in the full run)
     python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom dimension weights
 
 Phase 5 ingests three OSM/Overpass-derived spatial opportunity indicators at
@@ -471,6 +472,8 @@ Examples:
                         help="Rebuild turnout per Kreis and election (dri.turnout_panel) only")
     parser.add_argument("--backtest", action="store_true",
                         help="Backtest of forecasts per Kreis with baselines (dri.backtest_*) only")
+    parser.add_argument("--shocks", action="store_true",
+                        help="Economic shock response of 2009 and COVID-19 (dri.shock_*) only")
     parser.add_argument("--weights", nargs=3, type=float, default=None,
                         metavar=("AR", "BC", "NR"),
                         help="CEI dimension weights "
@@ -523,6 +526,7 @@ Examples:
         args.panel,
         args.turnout,
         args.backtest,
+        args.shocks,
     ]
     run_all = not any(explicit_flags)
 
@@ -592,6 +596,10 @@ Examples:
     elif args.backtest and not run_all:
         from csre.models.backtest import run_backtest
         run_backtest()
+
+    elif args.shocks and not run_all:
+        from csre.models.shock import run_shocks
+        run_shocks()
 
     elif args.score and not run_all:
         run_normalization(method=args.norm_method)

@@ -31,6 +31,7 @@ python -m csre.models.panel --check        # Compare the stored panel with its s
 python -m csre.run_csre --turnout          # Turnout per Kreis and election (files in data/gerda/)
 python -m csre.ingestion.turnout_panel --check  # Compare the stored turnout with the files
 python -m csre.run_csre --backtest         # Backtest with baselines, prints the skill table
+python -m csre.run_csre --shocks           # Economic shock response of 2009 and COVID-19
 python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom CEI weights
 
 # DSS calibration + forecast
@@ -42,7 +43,7 @@ python -m csre.dss.demo
 # Dashboard
 streamlit run dashboard.py
 
-# Tests of the forecast model, both panels and the backtest (no database)
+# Tests of the forecast model, both panels, the backtest and the shock response (no database)
 python -m pytest tests/
 
 # Diagnostics
@@ -60,7 +61,7 @@ python -m csre.diagnose_cei_dimensions
 
 ### Database Schema (PostgreSQL + PostGIS)
 
-All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–012, there is no 007):
+All tables live in the `dri` schema. Migrations are in `sql/` and run sequentially (001–013, there is no 007):
 - **Core** (001): `regions`, `data_sources`, `indicators`, `observations`, `normalized_scores`, `layer_indices`
 - **Spatial views** (002–003): PostGIS geometry aggregation, materialized views (`mv_kreis_latest`, `mv_east_west`)
 - **CSRE** (004): `civic_elasticity_index`, `elasticity_dimension_map`, adds `'elasticity'` layer
@@ -71,6 +72,7 @@ All tables live in the `dri` schema. Migrations are in `sql/` and run sequential
 - **Kreis panel** (010): `kreis_panel` holds the eight INKAR indicators per Kreis and own year as z against 2017, `kreis_panel_scale` the transform, reference mean and SD of each. Use it for every time series; percent ranks are for maps only. Filled by `csre/models/panel.py`
 - **Turnout panel** (011): `turnout_panel` holds eligible persons, voters, turnout and logit per Kreis for Bundestag, European and Landtag elections since 1990, `turnout_election` all elections with the official result. Use only `counted` rows; `v_turnout_deviation` compares each Kreis with the same election elsewhere. Only `v_turnout_public` (Bundestag) may be published. No party votes. Filled by `csre/ingestion/turnout_panel.py`
 - **Backtest** (012): `backtest_target`, `backtest_forecast`, `backtest_score` and the view `v_backtest_skill` hold rolling-origin forecasts of the baselines. A new model goes into `MODELS` in `csre/models/backtest.py`: a function of `Past`, which ends at the origin. Call its output a forecast only if `verdict()` passes. Targets with `publishable = false` (Landtag) are for internal use
+- **Shock response** (013): `shock`, `shock_response` (per Kreis, internal, never as a ranking), `shock_area`, `shock_outcome`, `shock_test`: unemployment and real GDP per capita after 2009 and 2020, compared with ordinary years. Economic, so do not call it civic elasticity. Rows with `counted = false` do not measure the shock. Filled by `csre/models/shock.py`
 
 ### CSRE Five Phases
 
