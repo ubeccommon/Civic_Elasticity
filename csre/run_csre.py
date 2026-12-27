@@ -21,6 +21,7 @@ Usage:
     python -m csre.run_csre --yearly            # Yearly CEI 2017-2023 (INKAR indicators)
     python -m csre.run_csre --panel             # Kreis panel on fixed scales (needs sql/010)
     python -m csre.run_csre --turnout           # Turnout per Kreis and election (needs sql/011 and data/gerda/)
+    python -m csre.run_csre --backtest          # Backtest with baselines (needs sql/012 and both panels; not in the full run)
     python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom dimension weights
 
 Phase 5 ingests three OSM/Overpass-derived spatial opportunity indicators at
@@ -468,6 +469,8 @@ Examples:
                         help="Rebuild the Kreis panel on fixed scales (dri.kreis_panel) only")
     parser.add_argument("--turnout", action="store_true",
                         help="Rebuild turnout per Kreis and election (dri.turnout_panel) only")
+    parser.add_argument("--backtest", action="store_true",
+                        help="Backtest of forecasts per Kreis with baselines (dri.backtest_*) only")
     parser.add_argument("--weights", nargs=3, type=float, default=None,
                         metavar=("AR", "BC", "NR"),
                         help="CEI dimension weights "
@@ -519,6 +522,7 @@ Examples:
         args.yearly,
         args.panel,
         args.turnout,
+        args.backtest,
     ]
     run_all = not any(explicit_flags)
 
@@ -584,6 +588,10 @@ Examples:
     elif args.turnout and not run_all:
         from csre.ingestion.turnout_panel import load_turnout
         load_turnout()
+
+    elif args.backtest and not run_all:
+        from csre.models.backtest import run_backtest
+        run_backtest()
 
     elif args.score and not run_all:
         run_normalization(method=args.norm_method)
