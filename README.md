@@ -96,7 +96,7 @@ python run_all.py --source vdem           # needs the V-Dem CSV in data/vdem/
 python -m csre.run_csre                   # elections per Kreis and Land, CEI, yearly CEI, both panels
 python run_all.py --score-only            # resilience index for Germany
 python -m csre.validate_cei --html        # checks and report in outputs/cei_validation/
-python -m pytest tests/                   # forecast model and panels, no database; needs pytest, numpy, scipy
+python -m pytest tests/                   # forecast model, panels and backtest, no database; needs pytest, numpy, scipy
 streamlit run dashboard.py
 ```
 
@@ -185,6 +185,48 @@ Known limits:
 - **Baden-Württemberg:** voters are up to 0.2 % below the official result; the reason is not known.
 - **Thüringen 2017:** six Kreise differ from the turnout used in the CEI, because they exchanged Gemeinden later. GERDA
   puts them on today's boundaries.
+
+## Backtest
+
+`csre/models/backtest.py` tests forecasts per Kreis on the past. Every method sees only the data up to the origin of a
+forecast, and all methods are scored on the same elections and years. So far only baselines are in it: they are what a
+model has to beat before its output may be called a forecast.
+
+```bash
+psql -v ON_ERROR_STOP=1 -f sql/012_backtest.sql   # existing database only; setup_db.py includes it
+python -m csre.models.backtest                    # needs both panels; prints the skill table
+python -m csre.models.backtest --check            # compare with a new calculation, writes nothing
+```
+
+Mean absolute error of the best baseline (27 December 2026, view `dri.v_backtest_skill`):
+
+| Target | Ahead | Best baseline | Error | Targets |
+|---|---|---|---|---|
+| Bundestag turnout | next election | last value | 3.8 points | 8 |
+| | the one after | mean of the Kreis | 5.1 points | 6 |
+| The same, mean of the election taken as known | next election | AR(1) | 1.5 points | 8 |
+| | the one after | AR(1) | 1.6 points | 6 |
+| Unemployment rate | 1 year | mean change so far | 0.46 points | 17 |
+| | 2 years | last value | 0.65 points | 15 |
+| | 4 years | last value | 0.87 points | 11 |
+| GDP per capita at 2020 prices | 1 year | AR(1) | 1.1 thousand EUR | 26 |
+| | 2 years | AR(1) | 1.6 thousand EUR | 24 |
+| | 4 years | AR(1) | 1.9 thousand EUR | 20 |
+
+**When a model passes:** its mean error is below that of every baseline, and it beats the best one in enough separate
+elections or years that luck alone does so in at most 5 % of cases (7 of 8 Bundestag elections). Targets whose forecast
+periods overlap count once. For the Bundestag election after next and for unemployment in four years there are only three
+separate targets: too few to decide.
+
+Known limits:
+
+- **The 400 Kreise move together.** One election is one test, not 400. Intervals therefore come from the errors of whole
+  elections or years. The 80 % interval of the last value holds 77 % of the Kreise over six Bundestag elections, but 34 %
+  in 2025 and 52 % in 2009.
+- **With the mean of the election taken as known,** the result says how well the position of a Kreis can be forecast. It is
+  not a forecast of turnout.
+- **One year ahead is a nowcast:** INKAR ends in 2023, GDP in 2022.
+- **Revised data:** the backtest uses the values published today. Real errors would be larger.
 
 ## Licence
 
