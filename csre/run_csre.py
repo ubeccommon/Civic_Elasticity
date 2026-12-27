@@ -2,7 +2,7 @@
 CSRE Pipeline Orchestrator.
 
 Usage:
-    python -m csre.run_csre                     # Phases 1 and 2, score, yearly CEI, Kreis panel
+    python -m csre.run_csre                     # Phases 1 and 2, score, yearly CEI, Kreis panel, turnout panel
     python -m csre.run_csre --migrate           # Schema migration only (004)
     python -m csre.run_csre --migrate-proxemics # Phase 5 schema migration (006)
     python -m csre.run_csre --phase1            # Derive INKAR proxies
@@ -20,6 +20,7 @@ Usage:
     python -m csre.run_csre --score             # Normalize + compute CEI
     python -m csre.run_csre --yearly            # Yearly CEI 2017-2023 (INKAR indicators)
     python -m csre.run_csre --panel             # Kreis panel on fixed scales (needs sql/010)
+    python -m csre.run_csre --turnout           # Turnout per Kreis and election (needs sql/011 and data/gerda/)
     python -m csre.run_csre --weights 0.4 0.3 0.3  # Custom dimension weights
 
 Phase 5 ingests three OSM/Overpass-derived spatial opportunity indicators at
@@ -276,6 +277,7 @@ def run_csre_pipeline(
     kappa_recompute=False,
     yearly=True,
     panel=True,
+    turnout=True,
 ):
     """Run the full CSRE pipeline."""
     print("\n" + "=" * 60)
@@ -396,6 +398,15 @@ def run_csre_pipeline(
         from csre.models.panel import compute_panel
         compute_panel()
 
+    # Step 8: Turnout per Kreis and election. The files are downloaded by hand
+    if turnout:
+        print("\n── Step 8: Turnout panel ──")
+        from csre.ingestion.turnout_panel import gerda_dir, load_turnout
+        if gerda_dir().is_dir():
+            load_turnout()
+        else:
+            print(f"  – skipped, no folder {gerda_dir()} (see csre/ingestion/turnout_panel.py)")
+
     elapsed = time.time() - t0
     print(f"\n{'='*60}")
     print(f"CSRE pipeline completed in {elapsed:.1f}s")
@@ -455,6 +466,8 @@ Examples:
                         help="Compute the yearly CEI (dri.cei_kreis_yearly) only")
     parser.add_argument("--panel", action="store_true",
                         help="Rebuild the Kreis panel on fixed scales (dri.kreis_panel) only")
+    parser.add_argument("--turnout", action="store_true",
+                        help="Rebuild turnout per Kreis and election (dri.turnout_panel) only")
     parser.add_argument("--weights", nargs=3, type=float, default=None,
                         metavar=("AR", "BC", "NR"),
                         help="CEI dimension weights "
@@ -505,6 +518,7 @@ Examples:
         args.score,
         args.yearly,
         args.panel,
+        args.turnout,
     ]
     run_all = not any(explicit_flags)
 
@@ -566,6 +580,10 @@ Examples:
     elif args.panel and not run_all:
         from csre.models.panel import compute_panel
         compute_panel()
+
+    elif args.turnout and not run_all:
+        from csre.ingestion.turnout_panel import load_turnout
+        load_turnout()
 
     elif args.score and not run_all:
         run_normalization(method=args.norm_method)
